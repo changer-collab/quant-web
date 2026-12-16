@@ -60,6 +60,7 @@ def _validate(doc):
             _require(bar["low"] <= bar[key] <= bar["high"])
         for key in ("volumeShares", "turnoverYuan"):
             _require(type(bar[key]) in (int, Decimal) and bar[key] >= 0)
+        _require(bar["volumeShares"] % 1 == 0)
 
 
 def read_research_snapshot(path: str | Path, expected_sha256: str) -> dict[str, Any]:

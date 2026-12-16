@@ -94,3 +94,12 @@ def test_adverse_slippage_beyond_limit():
     result = run(ScriptedStrategy({1: ["buy"]}), [day(1), day(2, 10.99)], slip=".01")
     assert result.orders[0]["reason"] == "price_limit"
     assert not result.trades
+
+
+def test_sell_cannot_overdraw_cash():
+    s = ScriptedStrategy({1: ["buy"], 2: ["sell"]})
+    result = run(s, [day(1), day(2), day(3)], cash=2100, minimum="1100")
+    assert result.orders[-1]["reason"] == "insufficient_cash"
+    assert len(result.trades) == 1
+    assert result.equity_curve[-1]["cash"] == 0
+    assert s.positions == [100, 100]

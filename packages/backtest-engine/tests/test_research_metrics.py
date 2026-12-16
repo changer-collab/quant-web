@@ -26,3 +26,12 @@ def test_daily_metrics():
     assert metrics["totalReturn"] == metrics["benchmarkReturn"] == metrics["maxDrawdown"] == 0.05
     assert metrics["annualizedReturn"] == pytest.approx(1.05 ** 126 - 1)
     assert [p["equity"] for p in benchmark] == [2000, 1900, 2100]
+
+
+def test_fifo_uses_settled_amount_before_partial_allocation():
+    trades = [
+        dict(side="buy", quantity=200, price=10.00002, totalFees=0),
+        dict(side="sell", quantity=100, price=10.00004, totalFees=0),
+        dict(side="sell", quantity=100, price=9.99995, totalFees=0),
+    ]
+    assert sell_order_pnls(trades) == [0, 0]

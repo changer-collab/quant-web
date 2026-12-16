@@ -80,6 +80,7 @@ def test_golden(request_data):
     ("warmupStartDate", "2026-12-03", "INVALID_RUN_INPUT"),
     ("symbol", "other", "INVALID_RUN_INPUT"),
     ("commissionRate", float("inf"), "INVALID_RUN_INPUT"),
+    ("initialCash", 1200.005, "INVALID_RUN_INPUT"),
     ("participationRate", 0, "INVALID_RUN_INPUT"),
 ])
 def test_invalid(request_data, field, value, code):
@@ -96,3 +97,17 @@ def test_weekend_boundaries(request_data):
     curve = result["data"]["equityCurve"]
     assert [p["date"] for p in curve] == [f"2026-12-{d:02d}" for d in range(7, 12)]
     assert curve[-1]["equity"] == 1179.51
+
+
+@pytest.mark.parametrize("array", ["sessions", "benchmarkBars"])
+@pytest.mark.parametrize("index", [-1, -3])
+def test_mismatched_dates(request_data, array, index):
+    from quantforge_strategy.commands.backtest_research import run_backtest_research
+
+    doc = json.loads(fixture_bytes())
+    doc[array].pop(index)
+    raw = json.dumps(doc).encode()
+    with open(request_data["snapshotPath"], "wb") as f:
+        f.write(raw)
+    request_data["runInput"]["snapshotId"] = sha256(raw).hexdigest()
+    assert run_backtest_research(request_data)["error"]["code"] == "INVALID_RUN_INPUT"
