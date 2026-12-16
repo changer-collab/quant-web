@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { spawn } from 'child_process';
-import { parseCLIOutput, camelToSnakeMeta, strategySyncService } from '../../src/services/strategy-sync.js';
+import {
+  parseCLIOutput,
+  camelToSnakeMeta,
+  strategySyncService,
+} from '../../src/services/strategy-sync.js';
 
 describe('parseCLIOutput', () => {
   it('解析 NDJSON result 事件', () => {
@@ -16,7 +20,8 @@ describe('parseCLIOutput', () => {
   });
 
   it('解析 NDJSON error 事件', () => {
-    const stdout = '{"event":"error","error":{"code":"UNKNOWN_COMMAND","message":"Unknown command: foo"}}';
+    const stdout =
+      '{"event":"error","error":{"code":"UNKNOWN_COMMAND","message":"Unknown command: foo"}}';
 
     const result = parseCLIOutput(stdout);
     expect(result.ok).toBe(false);
@@ -59,9 +64,7 @@ describe('camelToSnakeMeta', () => {
         name: 'short_period',
         range: [2, 50],
         chartRelevant: true,
-        uiConstraints: [
-          { kind: 'disable_when', targetField: 'signal_type', targetValue: 'macd' },
-        ],
+        uiConstraints: [{ kind: 'disable_when', targetField: 'signal_type', targetValue: 'macd' }],
       },
       {
         name: 'long_period',
@@ -154,7 +157,8 @@ describe('StrategySyncService', () => {
 
   it('Python CLI 不可用时 catch 返回 [] + 不抛异常', async () => {
     // mock 内部 _callCLI 方法抛异常（模拟 Python 未安装或 CLI 不可用）
-    const spy = vi.spyOn(strategySyncService as unknown as { _callCLI: () => Promise<unknown> }, '_callCLI')
+    const spy = vi
+      .spyOn(strategySyncService as unknown as { _callCLI: () => Promise<unknown> }, '_callCLI')
       .mockRejectedValue(new Error('ENOENT: python not found'));
 
     const result = await strategySyncService.syncFromPython();
@@ -163,16 +167,20 @@ describe('StrategySyncService', () => {
   });
 
   it('CLI 返回 error → 返回 [] 缓存', async () => {
-    vi.spyOn(strategySyncService as unknown as { _callCLI: () => Promise<unknown> }, '_callCLI')
-      .mockResolvedValue({ ok: false, error: { code: 'UNKNOWN_COMMAND', message: 'test error' } });
+    vi.spyOn(
+      strategySyncService as unknown as { _callCLI: () => Promise<unknown> },
+      '_callCLI'
+    ).mockResolvedValue({ ok: false, error: { code: 'UNKNOWN_COMMAND', message: 'test error' } });
 
     const result = await strategySyncService.syncFromPython();
     expect(result).toEqual([]);
   });
 
   it('CLI 返回空数据 → 返回空数组', async () => {
-    vi.spyOn(strategySyncService as unknown as { _callCLI: () => Promise<unknown> }, '_callCLI')
-      .mockResolvedValue({ ok: true, data: [] });
+    vi.spyOn(
+      strategySyncService as unknown as { _callCLI: () => Promise<unknown> },
+      '_callCLI'
+    ).mockResolvedValue({ ok: true, data: [] });
 
     const result = await strategySyncService.syncFromPython();
     expect(result).toEqual([]);
@@ -192,8 +200,10 @@ describe('StrategySyncService', () => {
       },
     ];
 
-    vi.spyOn(strategySyncService as unknown as { _callCLI: () => Promise<unknown> }, '_callCLI')
-      .mockResolvedValue({ ok: true, data: cliData });
+    vi.spyOn(
+      strategySyncService as unknown as { _callCLI: () => Promise<unknown> },
+      '_callCLI'
+    ).mockResolvedValue({ ok: true, data: cliData });
 
     const result = await strategySyncService.syncFromPython();
     expect(result).toHaveLength(1);

@@ -110,7 +110,12 @@ describe('Strategy Routes', () => {
             max: 50,
             chart_relevant: true,
             ui_constraints: [
-              { kind: 'disable_when', target_field: 'signal_type', target_value: 'macd', action_value: null },
+              {
+                kind: 'disable_when',
+                target_field: 'signal_type',
+                target_value: 'macd',
+                action_value: null,
+              },
             ],
           },
           {
@@ -166,9 +171,9 @@ describe('Strategy Routes', () => {
     const param2 = body[0].params[1];
     expect(param2.name).toBe('long_period');
     expect(param2.range).toEqual([5, 200]);
-    expect(param2.chartRelevant).toBe(false);     // 默认 false
-    expect(param2.uiConstraints).toEqual([]);      // 默认空数组
-    expect(param2.key).toBe('long_period');         // deprecated 也存在
+    expect(param2.chartRelevant).toBe(false); // 默认 false
+    expect(param2.uiConstraints).toEqual([]); // 默认空数组
+    expect(param2.key).toBe('long_period'); // deprecated 也存在
 
     await app.close();
   });
@@ -394,15 +399,24 @@ it('reports first-release capabilities independently of research classification'
     expect(list.statusCode).toBe(200);
     expect(list.json()).toMatchObject([
       {
-        name: 'dual_ma', kind: 'timing', modes: ['traditional'],
+        name: 'dual_ma',
+        kind: 'timing',
+        modes: ['traditional'],
         capability: { ...releaseDeclaration, canDiagnose: false },
       },
-      { name: 'rsi', capability: { role: 'standalone', canBacktest: false, unavailableReason: 'NOT_RELEASED' } },
       {
-        name: 'momentum_selector', workflowReady: true,
+        name: 'rsi',
+        capability: { role: 'standalone', canBacktest: false, unavailableReason: 'NOT_RELEASED' },
+      },
+      {
+        name: 'momentum_selector',
+        workflowReady: true,
         capability: { role: 'selector', canBacktest: false, unavailableReason: 'COMPONENT_ONLY' },
       },
-      { name: 'legacy', capability: { canBacktest: false, unavailableReason: 'CAPABILITY_UNAVAILABLE' } },
+      {
+        name: 'legacy',
+        capability: { canBacktest: false, unavailableReason: 'CAPABILITY_UNAVAILABLE' },
+      },
     ]);
     const detail = await app.inject({ method: 'GET', url: '/api/strategies/dual_ma' });
     expect(detail.json()).toEqual(list.json()[0]);

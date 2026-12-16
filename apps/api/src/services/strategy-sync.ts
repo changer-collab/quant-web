@@ -176,7 +176,9 @@ export function resolveStrategyCapability(meta: PythonStrategyMeta): StrategyCap
     timeframes: canBacktest ? ['1d'] : declaration.timeframes,
     unavailableReason: canBacktest
       ? undefined
-      : declaration.role === 'standalone' ? 'NOT_RELEASED' : 'COMPONENT_ONLY',
+      : declaration.role === 'standalone'
+        ? 'NOT_RELEASED'
+        : 'COMPONENT_ONLY',
   };
 }
 
