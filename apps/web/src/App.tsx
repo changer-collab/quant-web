@@ -17,6 +17,7 @@ import { ExperimentTable } from './components/experiment-table';
 import { BacktestHistory } from './components/backtest-history';
 import { DataCoveragePanel } from './components/data-coverage';
 import { JobList } from './components/jobs';
+import { labels } from './data/run-copy';
 import { ResearchPage } from './components/research-page';
 import { followLink, hrefFor, type ResearchLocation } from './navigation';
 import type { ApiTask } from './api/tasks';
@@ -28,7 +29,12 @@ import './styles/tokens.css';
 
 export default function App() {
   const { language, handleLanguageChange, navItems, ui, researchCopy } = useLanguage();
-  const { strategies, loading: strategiesLoading, error: strategiesError } = useStrategies();
+  const {
+    strategies,
+    loading: strategiesLoading,
+    error: strategiesError,
+    reload: reloadStrategies,
+  } = useStrategies();
   const { tasks: apiTasks, loading: tasksLoading, error: tasksError } = useTasks();
   const {
     state,
@@ -248,7 +254,23 @@ export default function App() {
                         ui={ui}
                       />
                     ))}
-                  {location.page === 'research' && <ResearchPage copy={researchCopy} />}
+                  {location.page === 'research' &&
+                    (strategiesError ? (
+                      <button onClick={reloadStrategies}>
+                        {ui.navigation.loadError} · {labels(language).retry}
+                      </button>
+                    ) : strategiesLoading ? (
+                      <p>{ui.navigation.loading}</p>
+                    ) : (
+                      <ResearchPage
+                        key={location.strategyId}
+                        copy={researchCopy}
+                        language={language}
+                        strategies={strategies}
+                        strategyId={location.strategyId}
+                        onFilter={(strategyId) => navigate({ page: 'research', strategyId })}
+                      />
+                    ))}
                 </>
               )}
             </div>

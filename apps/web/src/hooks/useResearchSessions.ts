@@ -28,9 +28,15 @@ export function useResearchSessions() {
     setUnassignedEvents(nextUnassigned);
   }, []);
 
-  useEffect(() => {
-    void reload().finally(() => setLoading(false));
+  const [loadError, setLoadError] = useState(false);
+  const retry = useCallback(() => {
+    setLoading(true);
+    setLoadError(false);
+    void reload()
+      .catch(() => setLoadError(true))
+      .finally(() => setLoading(false));
   }, [reload]);
+  useEffect(retry, [retry]);
 
   const getDetail = useCallback(async (id: string): Promise<ResearchSessionDetail> => {
     return fetchResearchSession(id);
@@ -88,6 +94,8 @@ export function useResearchSessions() {
 
   return {
     sessions,
+    loadError,
+    retry,
     unassignedEvents,
     loading,
     reload,

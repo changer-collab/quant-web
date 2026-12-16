@@ -13,7 +13,7 @@ import { useApi } from '../hooks/useApi';
 import { useBacktestRun } from '../hooks/useBacktestRun';
 import type { StrategyRow, LanguageCode, UiCopy, PreviewResponse } from '../data/types';
 import { hrefFor, type ResearchLocation } from '../navigation';
-import {labels} from '../data/run-copy';
+import { labels } from '../data/run-copy';
 import { KlineChart } from './kline-chart';
 import s from '../styles/run.module.css';
 
@@ -23,7 +23,6 @@ type Props = {
   strategyId?: string;
   navigate: (target: ResearchLocation) => void;
 };
-
 
 export function RunHistory({
   language,

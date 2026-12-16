@@ -4,13 +4,11 @@ import { useResearchWorkflow } from '../src/hooks/useResearchWorkflow';
 import { fetchReport } from '../src/api/reports';
 vi.mock('../src/api/reports', () => ({
   fetchReports: vi.fn().mockResolvedValue([{ id: 'report-1', taskId: 'task-1' }]),
-  fetchReport: vi
-    .fn()
-    .mockResolvedValue({
-      id: 'report-1',
-      taskId: 'task-1',
-      reportData: { metrics: { totalFees: 0 }, runInput: { initialCash: 2000000 } },
-    }),
+  fetchReport: vi.fn().mockResolvedValue({
+    id: 'report-1',
+    taskId: 'task-1',
+    reportData: { metrics: { totalFees: 0 }, runInput: { initialCash: 2000000 } },
+  }),
 }));
 it.each(['en', 'zh'] as const)(
   'opens the persisted task report and restores its original input in %s',

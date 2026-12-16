@@ -67,13 +67,14 @@ export function useBacktestRun(
     Boolean(runId && (!current || current.status === 'pending' || current.status === 'running'));
   async function submit(inputId?: string) {
     if (lock.current || busy || (!inputId && !current?.retryable)) return;
- const target=inputId??current?.runId
- if(!target)return
+    const target = inputId ?? current?.runId;
+    if (!target) return;
     lock.current = true;
     setSending(true);
     setError('');
     const action = inputId ?? 'retry:' + current?.taskId;
-    if (intent.current.action !== action) intent.current = { action, key: window.crypto.randomUUID() };
+    if (intent.current.action !== action)
+      intent.current = { action, key: window.crypto.randomUUID() };
     try {
       const next = inputId
         ? await startRun(inputId, intent.current.key)
