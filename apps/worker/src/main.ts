@@ -13,6 +13,7 @@ import { DiagnosticsHandler } from './handlers/diagnostics-handler.js';
 import { PythonBridge } from './python-bridge.js';
 import { GitCollector } from './git-collector.js';
 import { execFile } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { TaskStatus, type StreamEvent } from './types.js';
 import type { TaskRecord, TaskHandler } from './types.js';
@@ -49,21 +50,100 @@ interface ApiTaskView {
   payload: Record<string, unknown>;
 }
 
-/** HTTP 工具函数 */
-async function apiGet(path: string): Promise<unknown> {
-  const res = await fetch(`${API_BASE}${path}`);
-  if (!res.ok) throw new Error(`GET ${path} failed: ${res.status}`);
+class ApiError extends Error {
+  constructor(
+    method: string,
+    path: string,
+    readonly status: number
+  ) {
+    super(`${method} ${path} failed: ${status}`);
+  }
+}
+
+function apiFetch(path: string, init?: RequestInit, leaseToken?: string): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  const workerToken = process.env.QUANT_WORKER_TOKEN;
+  if (workerToken) headers.set('Authorization', `Bearer ${workerToken}`);
+  if (leaseToken) headers.set('X-Quant-Task-Lease', leaseToken);
+  return fetch(`${API_BASE}${path}`, { signal: AbortSignal.timeout(10_000), ...init, headers });
+}
+
+async function apiGet(path: string, leaseToken?: string): Promise<unknown> {
+  const res = await apiFetch(path, undefined, leaseToken);
+  if (!res.ok) throw new ApiError('GET', path, res.status);
   return res.json();
 }
 
-async function apiPost(path: string, body?: unknown): Promise<unknown> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body ?? {}),
-  });
-  if (!res.ok) throw new Error(`POST ${path} failed: ${res.status}`);
+async function apiPost(path: string, body?: unknown, leaseToken?: string): Promise<unknown> {
+  const res = await apiFetch(
+    path,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    },
+    leaseToken
+  );
+  if (!res.ok) throw new ApiError('POST', path, res.status);
   return res.json();
+}
+
+type Claim = { ok: true } | { taskId: string; leaseToken: string; runInputId: string };
+
+function leaseRejected(error: unknown): boolean {
+  return error instanceof ApiError && [401, 403, 404, 409].includes(error.status);
+}
+
+async function processResearchRun(taskId: string, leaseToken: string): Promise<void> {
+  const taskPath = `/api/internal/tasks/${taskId}`;
+  const post = (action: string, body?: unknown) =>
+    apiPost(`${taskPath}/${action}`, body, leaseToken);
+  let lost = false;
+  let heartbeat: Promise<void> | undefined;
+  let events = Promise.resolve();
+
+  function onWriteError(error: unknown) {
+    if (leaseRejected(error)) lost = true;
+    console.error(`[worker] Research task ${taskId}:`, error);
+  }
+
+  const timer = setInterval(() => {
+    if (lost || heartbeat) return;
+    heartbeat = post('heartbeat')
+      .then(() => {}, onWriteError)
+      .finally(() => {
+        heartbeat = undefined;
+      });
+  }, 15_000);
+
+  try {
+    const input = (await apiGet(`${taskPath}/input`, leaseToken)) as Record<string, unknown>;
+    if (lost) return;
+    const handler = new BacktestHandler(new PythonBridge({ timeout: 120_000 }));
+    const result = await handler.handleResearch(input, (event) => {
+      if (event.event !== 'progress' && event.event !== 'log') return;
+      const { event: type, ...payload } = event;
+      events = events
+        .then(async () => {
+          if (!lost) await post('event', { ...payload, type });
+        })
+        .catch(onWriteError);
+    });
+    await events;
+    await heartbeat;
+    if (!lost) await post('complete', { result });
+  } catch (error) {
+    await events;
+    await heartbeat;
+    onWriteError(error);
+    if (!lost) {
+      await post('fail', { error: error instanceof Error ? error.message : String(error) }).catch(
+        onWriteError
+      );
+    }
+  } finally {
+    clearInterval(timer);
+  }
 }
 
 async function getGitHead(): Promise<string | undefined> {
@@ -81,8 +161,8 @@ async function getGitHead(): Promise<string | undefined> {
 }
 
 async function getResearchCursor(source: string): Promise<string | undefined> {
-  const response = await fetch(
-    `${API_BASE}/api/internal/research/collectors/${encodeURIComponent(source)}`
+  const response = await apiFetch(
+    `/api/internal/research/collectors/${encodeURIComponent(source)}`
   );
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error(`读取研究采集游标失败: ${response.status}`);
@@ -116,15 +196,20 @@ async function processTask(task: ApiTaskView): Promise<void> {
   const taskId = task.id;
   console.log(`[worker] Processing task ${taskId} (type=${task.type})`);
 
-  // 1. 认领任务
+  let claim: Claim;
   try {
-    await apiPost(`/api/internal/tasks/${taskId}/claim`);
+    claim = (await apiPost(`/api/internal/tasks/${taskId}/claim`)) as Claim;
   } catch (err) {
     console.log(`[worker] Task ${taskId} claim failed: ${err}`);
     return;
   }
 
-  // 2. 根据任务类型选择 handler
+  if ('leaseToken' in claim) {
+    await processResearchRun(claim.taskId, claim.leaseToken);
+    return;
+  }
+
+  // 旧任务使用原有处理器。
   const handler = createHandler(task.type);
   if (!handler) {
     await apiPost(`/api/internal/tasks/${taskId}/fail`, {
@@ -192,7 +277,11 @@ async function processTask(task: ApiTaskView): Promise<void> {
 }
 
 /** 轮询循环 */
-async function pollOnce(): Promise<void> {
+let polling = false;
+
+export async function pollOnce(): Promise<void> {
+  if (polling) return;
+  polling = true;
   try {
     const pending = (await apiGet('/api/internal/tasks/pending')) as ApiTaskView[];
     if (pending.length === 0) return;
@@ -203,6 +292,8 @@ async function pollOnce(): Promise<void> {
     }
   } catch (err) {
     console.error('[worker] Poll error:', err instanceof Error ? err.message : err);
+  } finally {
+    polling = false;
   }
 }
 
@@ -226,7 +317,9 @@ async function main(): Promise<void> {
   }, GIT_SCAN_INTERVAL);
 }
 
-main().catch((err) => {
-  console.error('[worker] Fatal error:', err);
-  process.exit(1);
-});
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((err) => {
+    console.error('[worker] Fatal error:', err);
+    process.exit(1);
+  });
+}

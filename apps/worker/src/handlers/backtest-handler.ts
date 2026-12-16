@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { TaskType } from '../types.js';
 import { TimeFrame } from '../types.js';
 import type { BacktestResult } from '../types.js';
@@ -36,6 +38,32 @@ export class BacktestHandler implements TaskHandler {
   readonly type = TaskType.Backtest;
 
   constructor(private readonly bridge: PythonBridge) {}
+
+  async handleResearch(
+    runInput: Record<string, unknown>,
+    onEvent: (event: import('../types.js').StreamEvent) => void
+  ): Promise<unknown> {
+    if (typeof runInput.strategyVersion !== 'string' || !runInput.strategyVersion) {
+      throw new Error('STRATEGY_VERSION_MISMATCH: 缺少冻结的策略版本');
+    }
+    const { snapshotId } = runInput;
+    if (typeof snapshotId !== 'string' || !/^[a-f0-9]{64}$/.test(snapshotId)) {
+      throw new Error('INVALID_RUN_INPUT: 快照标识无效');
+    }
+    const root =
+      process.env.QUANT_SNAPSHOT_DIR ||
+      fileURLToPath(new URL('../../../../runtime/snapshots/', import.meta.url));
+    const response = await this.bridge.streamCall(
+      { command: 'backtestResearch', runInput, snapshotPath: resolve(root, snapshotId + '.json') },
+      onEvent
+    );
+    if (!response.ok || response.data === undefined) {
+      throw new Error(
+        `${response.error?.code ?? 'PYTHON_ERROR'}: ${response.error?.message ?? '回测未返回结果'}`
+      );
+    }
+    return response.data;
+  }
 
   async handle(task: TaskRecord, onEvent?: TaskEventHandler): Promise<Record<string, unknown>> {
     const payload = task.payload as unknown as BacktestPayload;
