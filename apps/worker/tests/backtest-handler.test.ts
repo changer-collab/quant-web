@@ -143,7 +143,7 @@ describe('BacktestHandler', () => {
     ).rejects.toThrow('No bars');
   });
 
-  it('回测成功后调用 syncBacktest', async () => {
+  it('回测成功后只额外调用分析', async () => {
     const bridge = createMockBridge();
     const handler = new BacktestHandler(bridge);
     await handler.handle(
@@ -156,56 +156,7 @@ describe('BacktestHandler', () => {
       undefined
     );
     const calls = (bridge.call as ReturnType<typeof vi.fn>).mock.calls;
-    const syncCall = calls.find((c: unknown[]) => {
-      const req = c[0] as Record<string, unknown>;
-      return req?.command === 'syncBacktest';
-    });
-    expect(syncCall).toBeDefined();
-    const syncReq = syncCall![0] as Record<string, unknown>;
-    expect(syncReq.strategyName).toBe('mock');
-    expect(syncReq.symbol).toBe('TEST');
-  });
-
-  it('sync 失败不影响回测结果', async () => {
-    const callMock = vi.fn<() => Promise<PythonResult>>();
-    callMock
-      .mockResolvedValueOnce({
-        ok: true,
-        data: {
-          config: {},
-          metrics: {
-            totalReturn: 0.1,
-            annualizedReturn: 0.15,
-            sharpeRatio: 1.5,
-            maxDrawdown: 0.08,
-            winRate: 0.55,
-            totalTrades: 10,
-          },
-          equityCurve: [],
-          trades: [],
-        },
-      })
-      .mockResolvedValueOnce({ ok: true, data: { analysis: {} } })
-      .mockRejectedValueOnce(new Error('sync failed'));
-
-    const bridge = createMockBridge({ call: callMock });
-    const handler = new BacktestHandler(bridge);
-    const result = await handler.handle(
-      makeTask({
-        strategy: 'mock',
-        symbol: 'TEST',
-        timeframe: TimeFrame.D1,
-        configSnapshot: { strategy: 'mock', params: {}, category: 'non_factor', subcategory: null },
-      }),
-      undefined
-    );
-    expect(result.backtestResult).toBeDefined();
-  });
-});
-
-describe('BacktestHandler - configSnapshot', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
+    expect(calls.map(([req]) => req.command)).toEqual(['backtest', 'analyze']);
   });
 
   it('传递 configSnapshot.category/subcategory/snapshotParams 到 bridge 请求', async () => {

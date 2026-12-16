@@ -12,7 +12,7 @@
 ## 当前阶段
 
 ```text
-纯类型骨架已创建，定义 8 个循环类型和 LoopCondition 纯函数接口。单次闭环（backtest → obsidian-sync、backtest → web 报告展示）打通后才进入实现阶段。
+纯类型骨架已创建，定义 8 个循环类型和 LoopCondition 纯函数接口。单次闭环（backtest → web 报告展示）打通后才进入实现阶段。
 ```
 
 ## 已有能力

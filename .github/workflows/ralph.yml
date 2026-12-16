@@ -46,8 +46,7 @@ jobs:
             -e packages/backtest-engine \
             -e packages/strategies \
             -e packages/factor-lab \
-            -e packages/ai-engine \
-            -e packages/obsidian-sync
+            -e packages/ai-engine
 
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code

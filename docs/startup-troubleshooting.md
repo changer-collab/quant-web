@@ -101,7 +101,6 @@ API `/api/strategies` 返回 `200 []`（空数组），但 Python CLI 直接调�
 quantforge-ai          -> packages/ai-engine
 quantforge-algorithms  -> packages/algorithms
 quantforge-loop        -> packages/loop-engine
-quantforge-obsidian    -> packages/obsidian-sync
 quantforge-strategy    -> packages/strategy-runtime
 quantforge-strategies  -> packages/strategies
 ```
@@ -111,7 +110,7 @@ quantforge-strategies  -> packages/strategies
 ```powershell
 python -m pip install -e "d:\quant-web\packages\strategies"
 # 或一次性补齐所有缺失：
-$pkgs = @('ai-engine','algorithms','loop-engine','obsidian-sync','strategy-runtime','strategies')
+$pkgs = @('ai-engine','algorithms','loop-engine','strategy-runtime','strategies')
 foreach ($p in $pkgs) {
   python -m pip install -e "d:\quant-web\packages\$p"
 }

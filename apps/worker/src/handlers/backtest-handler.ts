@@ -146,19 +146,6 @@ export class BacktestHandler implements TaskHandler {
       // AI 分析失败不影响回测结果
     }
 
-    // 回测成功后，同步到 Obsidian（失败不影响结果）
-    try {
-      const syncRequest = {
-        command: 'syncBacktest',
-        strategyName: payload.strategy,
-        symbol: payload.symbol,
-        backtestData,
-      };
-      await this.bridge.call(syncRequest);
-    } catch {
-      // sync 失败不影响回测结果
-    }
-
     await this.emitResearchEvent(onEvent, {
       eventType: 'backtest_completed',
       dedupeKey: `backtest_completed:${task.id}`,

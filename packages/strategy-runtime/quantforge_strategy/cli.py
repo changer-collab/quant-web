@@ -66,9 +66,6 @@ def _run_analyze(params: dict) -> dict:
     return run_analyze(params, emit=emit)
 
 
-def _run_sync_backtest(params: dict) -> dict:
-    from .commands.sync_backtest import run_sync_backtest
-    return run_sync_backtest(params, emit=emit)
 
 
 def _run_diagnostics(params: dict) -> dict:
@@ -92,7 +89,6 @@ _COMMANDS = {
     "factorEval": _run_factor_eval,
     "aiTrain": _run_ai_train,
     "analyze": _run_analyze,
-    "syncBacktest": _run_sync_backtest,
     "diagnostics": _run_diagnostics,
     "listStrategies": _run_list_strategies,
     "listModels": _run_list_models,
