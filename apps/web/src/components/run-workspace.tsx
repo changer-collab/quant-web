@@ -14,6 +14,8 @@ import { useBacktestRun } from '../hooks/useBacktestRun';
 import type { StrategyRow, LanguageCode, UiCopy, PreviewResponse } from '../data/types';
 import { hrefFor, type ResearchLocation } from '../navigation';
 import { labels } from '../data/run-copy';
+import { PersistedReport } from './persisted-report';
+import { fetchReport } from '../api/reports';
 import { KlineChart } from './kline-chart';
 import s from '../styles/run.module.css';
 
@@ -64,6 +66,24 @@ export function RunHistory({
   );
 }
 
+function CompletedReport({ id, language }: { id: string; language: LanguageCode }) {
+  const report = useApi(() => fetchReport(id));
+  const c = labels(language);
+  if (report.error)
+    return (
+      <button onClick={report.reload}>
+        {c.failed} · {c.retry}
+      </button>
+    );
+  return report.data ? (
+    <details>
+      <summary>{c.report}</summary>
+      <PersistedReport language={language} report={report.data} />
+    </details>
+  ) : (
+    <p>{c.loading}</p>
+  );
+}
 export function RunStatus({
   controller,
   language,
@@ -105,6 +125,9 @@ export function RunStatus({
                 </button>
               )}
           </div>
+          {run.reportId && (
+            <CompletedReport key={run.reportId} id={run.reportId} language={language} />
+          )}
           {run.error && <p role="alert">{run.error}</p>}
           {(run.attempts?.length ? run.attempts : [run]).map((a) => (
             <p key={a.taskId}>

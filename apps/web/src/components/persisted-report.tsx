@@ -4,6 +4,48 @@ import type { LanguageCode } from '../data/types';
 import { labels } from '../data/run-copy';
 import s from '../styles/run.module.css';
 
+type Point = { date: string; equity: number };
+function EquityChart({
+  equity,
+  benchmark,
+  language,
+}: {
+  equity: Point[];
+  benchmark: Point[];
+  language: LanguageCode;
+}) {
+  const c = labels(language);
+  if (!equity?.length || !equity.every((p) => typeof p.equity === 'number' && p.date)) return null;
+  const points = [...equity, ...benchmark].map((p) => p.equity);
+  const min = Math.min(...points),
+    max = Math.max(...points);
+  const path = (series: Point[]) =>
+    series
+      .map(({ equity }, i) =>
+        [
+          8 + (784 * i) / Math.max(1, series.length - 1),
+          max === min ? 95 : 180 - (170 * (equity - min)) / (max - min),
+        ].join(',')
+      )
+      .join(' ');
+  return (
+    <figure>
+      <figcaption className={s.row}>
+        <strong style={{ color: '#155da1' }}>{c.curve}</strong>
+        {benchmark.length > 0 && <span style={{ color: '#b75e12' }}>{c.benchmark}</span>}{' '}
+        {min.toLocaleString(language)} – {max.toLocaleString(language)}
+      </figcaption>
+      <svg viewBox="0 0 800 190" role="img" aria-label={c.curve}>
+        <polyline points={path(benchmark)} stroke="#b75e12" strokeWidth="2" fill="none" />
+        <polyline points={path(equity)} stroke="#155da1" strokeWidth="2.5" fill="none" />
+      </svg>
+      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+        <span>{equity[0].date}</span>
+        <span>{equity[equity.length - 1].date}</span>
+      </div>
+    </figure>
+  );
+}
 export function PersistedReport({
   report,
   language,
@@ -54,6 +96,13 @@ export function PersistedReport({
           <strong>{ratio(metrics.benchmarkReturn)}</strong>
         </div>
       </div>
+      {input && Array.isArray(data.equityCurve) && (
+        <EquityChart
+          equity={data.equityCurve}
+          benchmark={Array.isArray(data.benchmarkCurve) ? data.benchmarkCurve : []}
+          language={language}
+        />
+      )}
       <h3>{c.params}</h3>
       <div className={s.fields}>
         {Object.entries(input ?? {}).map(([k, v]) => (

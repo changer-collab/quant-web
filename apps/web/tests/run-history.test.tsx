@@ -1,3 +1,5 @@
+import { fetchReport } from '../src/api/reports';
+vi.mock('../src/api/reports', () => ({ fetchReport: vi.fn().mockResolvedValue(null) }));
 import { act, fireEvent, render, screen, waitFor, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { RunPage, RunWorkspace } from '../src/components/run-workspace';
@@ -138,4 +140,30 @@ it('blocks failed preflight and invalidates a prepared input when a date changes
   fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
   expect(screen.getByText('开始回测')).toBeDisabled();
   vi.unstubAllGlobals();
+});
+
+it('reads the SSE report ID and releases the stream on unmount', async () => {
+  vi.mocked(fetchReport).mockClear();
+  vi.mocked(fetchRun).mockResolvedValue({ ...run, status: 'running', reportId: undefined });
+  vi.mocked(fetchTask).mockResolvedValue({
+    id: 't2',
+    type: 'backtest',
+    status: 'running',
+    payload: {},
+    submittedAt: 1,
+  });
+  const close = vi.fn();
+  vi.mocked(streamTask).mockReturnValue(close);
+  const view = render(<RunPage language="zh" runId="r1" navigate={vi.fn()} />);
+  await waitFor(() => expect(streamTask).toHaveBeenCalled());
+  act(() =>
+    vi
+      .mocked(streamTask)
+      .mock.calls.at(
+        -1
+      )?.[1]({ type: 'result', taskId: 't2', resultId: 'report-1', resultType: 'backtest' })
+  );
+  await waitFor(() => expect(fetchReport).toHaveBeenCalledWith('report-1'));
+  view.unmount();
+  expect(close).toHaveBeenCalled();
 });
