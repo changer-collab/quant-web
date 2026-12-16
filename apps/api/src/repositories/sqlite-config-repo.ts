@@ -4,7 +4,7 @@
  * SqliteConfigRepo —— 策略配置读写（含透明历史记录写入）
  * SqliteConfigHistoryRepo —— 配置变更历史记录
  */
-import { eq, desc } from 'drizzle-orm';
+import { and, eq, desc } from 'drizzle-orm';
 import type { ApiDb } from '../storage/connection.js';
 import type { IConfigRepo, IConfigHistoryRepo } from './interfaces.js';
 import type { ConfigSnapshot } from '../types.js';
@@ -92,33 +92,37 @@ export class SqliteConfigRepo implements IConfigRepo {
     };
   }
 
-  async save(snapshot: ConfigSnapshot): Promise<void> {
-    const now = Date.now();
-    const json = JSON.stringify(snapshot.params ?? {});
-    await this.db
+  async save(snapshot: ConfigSnapshot, currentHash?: string | null): Promise<boolean> {
+    const values = {
+      configJson: JSON.stringify(snapshot.params ?? {}),
+      hash: snapshot.hash ?? '',
+      updatedAt: snapshot.updatedAt ?? Date.now(),
+      category: snapshot.category ?? 'non_factor',
+      subcategory: snapshot.subcategory ?? null,
+      schemaVersion: snapshot.schemaVersion ?? 1,
+    };
+    const insert = this.db
       .insert(strategyConfigs)
-      .values({
-        strategy: snapshot.strategy,
-        configJson: json,
-        hash: snapshot.hash ?? '',
-        updatedAt: now,
-        category: snapshot.category ?? 'non_factor',
-        subcategory: snapshot.subcategory ?? null,
-        schemaVersion: snapshot.schemaVersion ?? 1,
-      })
-      .onConflictDoUpdate({
-        target: strategyConfigs.strategy,
-        set: {
-          configJson: json,
-          hash: snapshot.hash ?? '',
-          updatedAt: now,
-          category: snapshot.category ?? 'non_factor',
-          subcategory: snapshot.subcategory ?? null,
-          schemaVersion: snapshot.schemaVersion ?? 1,
-        },
-      })
-      .run();
-    // 透明写入配置历史
+      .values({ strategy: snapshot.strategy, ...values });
+    const rows = (
+      currentHash === null
+        ? insert.onConflictDoNothing({ target: strategyConfigs.strategy })
+        : insert.onConflictDoUpdate({
+            target: strategyConfigs.strategy,
+            set: values,
+            setWhere:
+              currentHash === undefined
+                ? undefined
+                : and(
+                    eq(strategyConfigs.strategy, snapshot.strategy),
+                    eq(strategyConfigs.hash, currentHash)
+                  ),
+          })
+    )
+      .returning({ strategy: strategyConfigs.strategy })
+      .all();
+    if (rows.length === 0) return false;
     await this.historyRepo.append(snapshot);
+    return true;
   }
 }

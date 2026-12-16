@@ -164,7 +164,7 @@ describe('StrategyConfigService', () => {
 
       expect(result.strategy).toBe('dual_ma');
       expect(result.params).toEqual({ period: 20 });
-      expect(result.hash).toBe('');
+      expect(result.hash).toMatch(/^[a-f0-9]{64}$/);
       expect(result.updatedAt).toBeGreaterThan(0);
     });
 
@@ -176,12 +176,12 @@ describe('StrategyConfigService', () => {
         category: 'non_factor',
       });
 
-      expect(result.hash).toBe('sha256:abc');
+      expect(result.hash).toMatch(/^[a-f0-9]{64}$/);
     });
 
     it('expectedHash 匹配 → 保存成功', async () => {
       // 首存
-      await service.save({
+      const initial = await service.save({
         strategy: 'dual_ma',
         params: { period: 20 },
         hash: 'hash_v1',
@@ -194,16 +194,16 @@ describe('StrategyConfigService', () => {
           params: { period: 20, offset: 5 },
           hash: 'hash_v2',
         },
-        'hash_v1'
+        initial.hash
       );
 
-      expect(result.hash).toBe('hash_v2');
+      expect(result.hash).not.toBe(initial.hash);
       expect(result.params).toEqual({ period: 20, offset: 5 });
     });
 
     it('expectedHash 与 DB 不一致 → 抛 ConfigHashConflictError', async () => {
       // 首存
-      await service.save({
+      const initial = await service.save({
         strategy: 'dual_ma',
         params: { period: 20 },
         hash: 'hash_v1',
@@ -227,7 +227,7 @@ describe('StrategyConfigService', () => {
       } catch (e) {
         const err = e as ConfigHashConflictError;
         expect(err.expectedHash).toBe('wrong_hash');
-        expect(err.currentHash).toBe('hash_v1');
+        expect(err.currentHash).toBe(initial.hash);
         expect(err.currentSnapshot.strategy).toBe('dual_ma');
         expect(err.currentSnapshot.params).toEqual({ period: 20 });
         expect(err.statusCode).toBe(409);
@@ -246,7 +246,7 @@ describe('StrategyConfigService', () => {
       );
 
       expect(result.strategy).toBe('new_strategy');
-      expect(result.hash).toBe('hash_new');
+      expect(result.hash).toMatch(/^[a-f0-9]{64}$/);
     });
 
     it('空 strategy 抛出错误', async () => {

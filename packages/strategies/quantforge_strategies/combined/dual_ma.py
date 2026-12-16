@@ -35,7 +35,7 @@ class DualMAStrategy(Strategy):
                                  min=2, max=50, chart_relevant=True),
                 StrategyParamDef(key="long_period", label="长均线周期",
                                  type=ParamType.Number, default=self._long_period,
-                                 min=5, max=200, chart_relevant=True),
+                                 min=3, max=200, chart_relevant=True),
             ],
             version="0.1.0",
             kind=StrategyKind.Timing,
