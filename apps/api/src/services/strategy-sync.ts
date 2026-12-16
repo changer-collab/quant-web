@@ -225,7 +225,7 @@ class StrategySyncService {
    */
   private async _callCLI(request: Record<string, unknown>): Promise<CLIResult> {
     return new Promise<CLIResult>((resolve, reject) => {
-      const proc = spawn(process.env.PYTHON_PATH ?? 'python', ['-m', 'quantforge_strategy'], {
+      const proc = spawn(process.env.PYTHON_PATH || 'python', ['-m', 'quantforge_strategy'], {
         stdio: ['pipe', 'pipe', 'pipe'],
         cwd: resolveProjectRoot(),
         env: {

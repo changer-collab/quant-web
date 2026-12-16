@@ -44,7 +44,6 @@ graph LR
   end
 
   subgraph 输出层
-    OB[obsidian-sync<br/>PY · 同步看板]
     WEB[apps/web<br/>React · 研究原型]
   end
 
@@ -61,12 +60,7 @@ graph LR
   SR -->|aiTrain| AI
   AI -->|训练/预测| ALG
 
-  BT -.->|断点1| OB
-  FL -.->|断点2| OB
-  AI -.->|断点3| OB
   BT -->|返回 backtestResult| WK
-  WEB -.->|断点5| OB
-  OB -.->|断点6| WEB
 
   ORC((orchestrator<br/>不存在)) -.->|断点7| SR
 ```
@@ -90,29 +84,14 @@ apps/api /api/strategies（catalog/config/preview）/api/diagnostics /api/tasks 
 
 | 断点 | 从              | 到            | 现状                                                                                                               | 修复方式                                                                                                                     |
 | ---- | --------------- | ------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| 1    | backtest 结果   | obsidian-sync | ✅ 已修复：worker `BacktestHandler` 拿到 `backtestResult` 后调用 `syncBacktest`（通过 PythonBridge），sync 失败不影响回测结果 | —                                                                                                                            |
-| 2    | factor 评估结果 | obsidian-sync | ❌ 未修复：`FactorEvalHandler` 只调用 `evalScheduler.evaluateFactor`，不调用 `sync_factor`                        | 在 worker `FactorEvalHandler` 后置调用 `sync_factor`                                                                         |
-| 3    | AI 训练结果     | obsidian-sync | ❌ 未修复：AI 训练 handler 未实现（无 `ai-handler.ts`）                                                            | 实现 AI handler 后后置调用 sync                                                                                              |
 | 4    | backtest 结果   | apps/web      | ✅ 已打通：`WorkspacePage` Step 2 消费 SSE `backtestResult`，展示指标、权益曲线和交易明细；后续可继续增强为完整报告页 | 完善报告级可视化、导出和长期任务恢复体验                                                                                     |
-| 5    | web 前端        | obsidian-sync | ❌ 未修复：前端不触发同步                                                                                          | 前端加同步触发按钮，调 API 端点                                                                                              |
-| 6    | obsidian 看板   | web 反馈      | ❌ 未修复：Obsidian 看板不回流到前端                                                                               | 前端读 Obsidian Local REST API 展示看板                                                                                      |
 | 7    | orchestrator    | —             | ❌ 不存在，无编排层把整条链串起来                                                                                  | 新建 orchestrator 服务（或扩展 worker 编排能力）                                                                             |
 
-### 核心问题
+### 研究回测
 
-`strategy-runtime` CLI 是"一次性 stdin→stdout"设计：接收命令 → 执行 → 返回结果 → 结束。它不会把结果传给下一步，也不持久化。`obsidian-sync` 的 `SyncService` 代码完整（`sync_backtest_result`、`sync_factor`、`sync_all` 都写好了），执行层调用方已部分接入：worker `BacktestHandler` 已在回测完成后调用 `syncBacktest`（断点 1 已修复），但 `FactorEvalHandler` 和 AI handler 尚未接入对应 sync 调用（断点 2/3 待修复）。
+API 持久化运行、任务与报告，报告提交后写入研究事件。事件失败时，API 在启动和 Worker 后续轮询时补录。通过 `GET /api/health` 检查服务及最近一分钟的 Worker 活动。
 
-### 最小闭环路径
-
-`backtest-engine → obsidian-sync` 已打通（断点 1 ✅）。
-
-调用点决策：放在 worker `BacktestHandler` 内（拿到 `backtestResult` 后调用 sync），而非 CLI 命令内。理由：
-
-- 符合 AGENTS.md 边界规则——"Worker 只编排异步任务"，sync 属于编排动作；
-- CLI 保持纯计算，不引入 obsidian-sync 依赖；
-- sync 失败可独立重试，不影响 CLI 返回结果。
-
-后续待打通：`factor-lab → obsidian-sync`（断点 2）、`ai-engine → obsidian-sync`（断点 3，需先实现 AI handler）。
+生产进程使用 `NODE_ENV=production`，分别注入根目录 `.env.example` 所列变量。安装开发依赖后，分别执行 `pnpm --filter @quant/api start` 和 `pnpm --filter @quant/worker start`。反向代理提供 `apps/web/dist`，同源转发 `/api` 至回环地址，禁止公网访问 `/api/internal/`。SSE 关闭缓存与缓冲，读取超时需大于心跳间隔。
 
 ## 项目结构
 
@@ -129,7 +108,6 @@ packages/strategy-runtime 策略运行时（CLI NDJSON 流式输出）
 packages/ai-engine      AI 引擎（特征提取 + 训练/预测编排，委托算法层）
 packages/strategies     策略库
 packages/data-client    Python 数据客户端
-packages/obsidian-sync  Obsidian 同步
 packages/loop-engine    循环引擎（类型骨架，暂不实现调度）
 runtime/                运行产物（不分配开发 Agent）
 ```

@@ -37,7 +37,7 @@ function createHandler(taskType: string): TaskHandler | null {
   }
 }
 
-const API_BASE = process.env.API_BASE_URL ?? 'http://127.0.0.1:3002';
+const API_BASE = process.env.API_BASE_URL || 'http://127.0.0.1:3002';
 const POLL_INTERVAL = parseInt(process.env.POLL_INTERVAL_MS ?? '1000', 10);
 const GIT_SCAN_INTERVAL = parseInt(process.env.GIT_SCAN_INTERVAL_MS ?? '30000', 10);
 const execFileAsync = promisify(execFile);
@@ -298,7 +298,18 @@ export async function pollOnce(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  console.log(`[worker] Started, polling ${API_BASE} every ${POLL_INTERVAL}ms`);
+  if (process.env.NODE_ENV === 'production') {
+    for (const name of [
+      'QUANT_WORKER_TOKEN',
+      'API_BASE_URL',
+      'QUANT_DB_PATH',
+      'QUANT_SNAPSHOT_DIR',
+      'PYTHON_PATH',
+    ]) {
+      if (!process.env[name]?.trim()) throw new Error('[worker] 缺少 ' + name);
+    }
+  }
+  console.log(`[worker] Started, polling every ${POLL_INTERVAL}ms`);
 
   // 立即执行一次
   await pollOnce();

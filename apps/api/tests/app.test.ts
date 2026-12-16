@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { apiSettings, buildApp } from '../src/app.js';
 import { InMemoryTaskService } from '../src/plugins/task-service.js';
 import type { DataCenter } from '@quant/data-center';
 
@@ -103,6 +103,29 @@ function createMockDataCenter(): DataCenter {
 }
 
 describe('App', () => {
+  it('生产缺少凭据拒绝启动，内部任务及研究仅允许 Worker', async () => {
+    expect(() => apiSettings({ NODE_ENV: 'production' })).toThrow('QUANT_WORKER_TOKEN');
+    const app = await buildApp({
+      workerToken: 'test-worker',
+      dataCenter: createMockDataCenter(),
+      taskService: new InMemoryTaskService(),
+    });
+    for (const url of ['/api/internal/tasks/pending', '/api/internal/research/collectors/git']) {
+      expect((await app.inject(url)).statusCode).toBe(401);
+    }
+    expect((await app.inject('/api/health')).json()).toEqual({ status: 'ok', workerOnline: false });
+    expect(
+      (
+        await app.inject({
+          url: '/api/internal/tasks/pending',
+          headers: { authorization: 'Bearer test-worker' },
+        })
+      ).statusCode
+    ).toBe(200);
+    expect((await app.inject('/api/health')).json()).toEqual({ status: 'ok', workerOnline: true });
+    await app.close();
+  });
+
   it('启动并注册所有路由', async () => {
     const app = await buildApp({
       dataCenter: createMockDataCenter(),
