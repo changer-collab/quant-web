@@ -49,7 +49,7 @@ export function readLocation(search: string): ResearchLocation {
   }
 }
 
-export function followLink(event: MouseEvent<HTMLAnchorElement>, navigate: () => void) {
+export function followLink(event: MouseEvent, navigate: () => void) {
   if (
     event.defaultPrevented ||
     event.button !== 0 ||

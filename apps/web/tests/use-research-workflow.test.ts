@@ -100,7 +100,7 @@ describe('useResearchWorkflow', () => {
     expect(result.current.activeBacktestReport?.strategyName).toBe('Dual MA');
     await act(async () => {
       window.history.replaceState(null, '', '?page=jobs&taskId=task-2');
-      window.dispatchEvent(new PopStateEvent('popstate'));
+      window.dispatchEvent(new window.PopStateEvent('popstate'));
     });
     expect(result.current.state.activePage).toBe('jobs');
     expect(fetchTask).toHaveBeenCalledWith('task-2');
