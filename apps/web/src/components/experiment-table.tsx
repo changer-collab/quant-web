@@ -9,6 +9,21 @@ export function ExperimentTable({ reports, ui }: { reports: ApiReportSummary[]; 
   const comparison = useApi(async () => {
     const details = await Promise.all(selected.map(fetchReport));
     const basis = details.map((report) => {
+      const input = report.reportData?.runInput as Record<string, unknown> | undefined;
+      if (input) {
+        const basis = [
+          input.timeframe,
+          input.startDate,
+          input.endDate,
+          input.benchmark,
+          report.reportData.engineVersion,
+          report.reportData.executionRulesVersion,
+        ];
+        return basis.every(Boolean) &&
+          typeof (report.reportData.metrics as Record<string, unknown>)?.totalReturn === 'number'
+          ? JSON.stringify(basis)
+          : undefined;
+      }
       const overview = report.reportData?.overview as { benchmark?: string } | undefined;
       const metrics = report.reportData?.metricDefinitions;
       return report.timeframe &&
@@ -89,7 +104,13 @@ export function ExperimentTable({ reports, ui }: { reports: ApiReportSummary[]; 
                   {result.details.map((report) => (
                     <tr key={report.id}>
                       <td>{report.strategyName}</td>
-                      <td>{(report.totalReturn * 100).toFixed(2)}%</td>
+                      <td>
+                        {(
+                          ((report.reportData.metrics as { totalReturn?: number })?.totalReturn ??
+                            report.totalReturn) * 100
+                        ).toFixed(2)}
+                        %
+                      </td>
                     </tr>
                   ))}
                 </tbody>

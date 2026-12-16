@@ -11,6 +11,7 @@ export type ApiTaskType =
 export type ApiTaskStatus = 'pending' | 'running' | 'completed' | 'failed';
 
 export interface ApiTask {
+  runId?: string;
   id: string;
   type: ApiTaskType;
   status: ApiTaskStatus;
