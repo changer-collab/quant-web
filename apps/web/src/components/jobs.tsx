@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { FileText, AlertCircle } from 'lucide-react';
 import type { ResearchJob, UiCopy } from '../appData';
 import jobs from '../styles/jobs.module.css';
@@ -7,10 +8,12 @@ import buttons from '../styles/buttons.module.css';
 export function JobList({
   jobs: jobList,
   onViewReport,
+  taskLink,
   reportJobIds = [],
   ui,
 }: {
   jobs: ResearchJob[];
+  taskLink?: (job: ResearchJob) => ReactNode;
   onViewReport?: (job: ResearchJob) => void;
   reportJobIds?: string[];
   ui?: UiCopy;
@@ -23,7 +26,7 @@ export function JobList({
         <article className={jobs.jobCard} key={job.id}>
           <div>
             <span>{job.kind}</span>
-            <strong>{job.name}</strong>
+            <strong>{taskLink?.(job) ?? job.name}</strong>
             <small>{job.state}</small>
             {job.errorMessage && (
               <div className={jobs.errorDetail}>

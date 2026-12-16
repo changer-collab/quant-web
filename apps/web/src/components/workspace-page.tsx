@@ -25,6 +25,7 @@ interface WorkspacePageProps {
   ui: UiCopy;
   onBacktestComplete?: (result: {
     taskId: string;
+    reportId?: string;
     taskResult: Record<string, unknown> | undefined;
     config: {
       symbol: string;
@@ -582,6 +583,7 @@ export function WorkspacePage({
             setBacktestSubmitted(true);
             onBacktestComplete?.({
               taskId,
+              reportId: event.resultId,
               taskResult: data,
               config: {
                 symbol: backtestSymbol,

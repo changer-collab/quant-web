@@ -4,10 +4,10 @@ import { FactorStatus, FactorEvalTab } from './types';
 export const zhContent: LanguageContent = {
   navItems: [
     { id: 'dashboard', label: '研究总览', eyebrow: '' },
-    { id: 'strategy', label: '策略中心', eyebrow: '' },
+    { id: 'strategy', label: '策略库', eyebrow: '' },
     { id: 'factor-lab', label: '因子工坊', eyebrow: '' },
     { id: 'workspace', label: '策略研究台', eyebrow: '' },
-    { id: 'backtest', label: '回测报告', eyebrow: '' },
+    { id: 'backtest', label: '回测记录', eyebrow: '' },
     { id: 'experiments', label: '实验对比', eyebrow: '' },
     { id: 'data', label: '数据中心', eyebrow: '' },
     { id: 'jobs', label: '任务中心', eyebrow: '' },
@@ -31,7 +31,7 @@ export const zhContent: LanguageContent = {
       ],
     },
     strategy: {
-      title: '策略中心',
+      title: '策略库',
       subtitle: '按分类和子分类浏览所有策略。',
       status: '所有策略已就绪',
       heroMetrics: [
@@ -85,7 +85,7 @@ export const zhContent: LanguageContent = {
       ],
     },
     backtest: {
-      title: '回测报告',
+      title: '回测记录',
       subtitle: '统一承接所有策略类型，通过策略类型决定展示传统、高频或 AI 指标。',
       status: '回测完成 14:28:09',
       heroMetrics: [
@@ -729,6 +729,26 @@ export const zhContent: LanguageContent = {
     },
     /** 空状态 */
     emptyStrategies: '暂无策略。在研究台中创建第一个策略。',
+    navigation: {
+      loading: '加载中…',
+      loadError: '加载失败，请稍后重试。',
+      notFound: '找不到这条记录。',
+      chooseStrategy: '从策略库选择策略',
+      runUnavailable: '回测运行详情暂不可用。',
+      emptyTasks: '暂无任务。',
+      unknownCapability: '运行能力暂不可用',
+      componentOnly: '该组件需与完整策略组合使用',
+      notReleased: '此策略暂未开放',
+      roles: {
+        standalone: '完整策略',
+        selector: '选股组件',
+        timing: '择时组件',
+        position: '仓位组件',
+      },
+      markets: '市场',
+      timeframes: '周期',
+      warmupBars: '预热 K 线',
+    },
     emptyJobs: '暂无研究任务。运行一次研究即可查看结果。',
     emptyFactors: '暂无因子。创建一个因子开始评估。',
     /** 指标说明 */

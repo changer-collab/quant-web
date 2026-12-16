@@ -1,24 +1,26 @@
-import { Suspense, lazy, useState, useMemo } from 'react';
+import { Suspense, lazy, useMemo } from 'react';
 import { useLanguage, usePageContent } from './hooks/useLanguage';
 import { useResearchWorkflow } from './hooks/useResearchWorkflow';
-import { useStrategies } from './hooks/useStrategies';
+import {
+  useStrategies,
+  canEnterWorkspace,
+  workspaceUnavailableReason,
+} from './hooks/useStrategies';
 import { useTasks } from './hooks/useTasks';
-import { useFactors } from './hooks/useFactors';
 import { ErrorBoundary } from './components/error-boundary';
 import { MetricCard } from './components/common';
-import { ChartMockup } from './components/charts';
 import { ReportSummary } from './components/report-summary';
 import { LanguageSettings } from './components/settings';
-import { FactorLabContent } from './components/factor-lab';
 import { ActivityFeed } from './components/activity-feed';
 import { StrategyPage } from './components/strategy-page';
 import { WorkspacePage } from './components/workspace-page';
 import { BacktestHistory } from './components/backtest-history';
-import { ExperimentTable } from './components/experiment-table';
 import { DataCoveragePanel } from './components/data-coverage';
 import { JobList } from './components/jobs';
 import { ResearchPage } from './components/research-page';
-import type { ResearchJob, JobTemplate, StrategyRow } from './appData';
+import { followLink, hrefFor, type ResearchLocation } from './navigation';
+import type { ApiTask } from './api/tasks';
+import type { ResearchJob, JobTemplate } from './appData';
 import layout from './styles/layout.module.css';
 import nav from './styles/nav.module.css';
 import hero from './styles/hero.module.css';
@@ -30,40 +32,47 @@ const FullReport = lazy(() =>
 );
 
 export default function App() {
-  const {
-    language,
-    handleLanguageChange,
-    navItems,
-    ui,
-    researchCopy,
-    factorEvalResults,
-    reportUiCopy,
-  } = useLanguage();
-  const { strategies: apiStrategies } = useStrategies();
-  const { tasks: apiTasks } = useTasks();
-  const { factors: apiFactors } = useFactors();
-  const strategies = apiStrategies;
-  const factors = apiFactors;
+  const { language, handleLanguageChange, navItems, ui, researchCopy, reportUiCopy } =
+    useLanguage();
+  const { strategies, loading: strategiesLoading, error: strategiesError } = useStrategies();
+  const { tasks: apiTasks, loading: tasksLoading, error: tasksError } = useTasks();
   const {
     state,
-    localizedJobs,
+    location,
+    navigate,
+    reportList,
+    reportDetail,
+    taskDetail,
     activeReport,
     activeBacktestReport,
     backtestReports,
     reportJobIds,
-    handleNavClick,
     registerBacktestResult,
     handleViewReport,
     handleSwitchBacktestReport,
   } = useResearchWorkflow(language);
-  const [workspaceEntryStrategy, setWorkspaceEntryStrategy] = useState<StrategyRow | null>(null);
+  const workspaceEntryStrategy =
+    location.page === 'workspace'
+      ? strategies.find((strategy) => strategy.id === location.strategyId)
+      : undefined;
+  const link = (target: ResearchLocation, label: string) => (
+    <a href={hrefFor(target)} onClick={(event) => followLink(event, () => navigate(target))}>
+      {label}
+    </a>
+  );
+  const detailMessage = (detail: { loading: boolean; error?: 'missing' | 'error' }) =>
+    detail.loading
+      ? ui.navigation.loading
+      : detail.error === 'missing'
+        ? ui.navigation.notFound
+        : ui.navigation.loadError;
   const { activePage } = usePageContent(state.activePage, language);
 
   // 将 API 任务映射为 ResearchJob 并与本地任务合并
-  const allJobs = useMemo<ResearchJob[]>(() => {
+  const { allJobs, activeJob } = useMemo(() => {
     // 策略 id → 显示名映射（用于刷新后从 API 任务还原真实策略名）
     const strategyNameById = new Map(strategies.map((s) => [s.id, s.name]));
-    const apiJobs: ResearchJob[] = apiTasks.map((task) => {
+    function mapTask(task: ApiTask): ResearchJob {
       const strategyId = (task.payload.strategy as string) ?? '';
       const strategyName = strategyNameById.get(strategyId) ?? strategyId;
       return {
@@ -71,15 +80,19 @@ export default function App() {
         name: strategyName || `${task.type} #${task.id}`,
         kind: task.type,
         state: task.status,
-        progress: task.status === 'completed' ? 100 : task.status === 'running' ? 50 : 0,
+        progress:
+          task.progress ?? (task.status === 'completed' ? 100 : task.status === 'running' ? 50 : 0),
         strategyName,
         errorMessage: task.error,
         mode: 'non_factor',
         template: task.type as JobTemplate,
       };
-    });
-    return [...localizedJobs, ...apiJobs];
-  }, [localizedJobs, apiTasks, strategies]);
+    }
+    return {
+      allJobs: apiTasks.map(mapTask),
+      activeJob: taskDetail.data ? mapTask(taskDetail.data) : undefined,
+    };
+  }, [apiTasks, strategies, taskDetail.data]);
 
   const isGeneratedReportPage = state.activePage === 'backtest' && Boolean(activeReport);
   const pageTitle = isGeneratedReportPage && activeReport ? activeReport.title : activePage.title;
@@ -138,22 +151,43 @@ export default function App() {
             </div>
           </div>
           <nav aria-label={ui.navAriaLabel} className={nav.navList}>
-            {navItems.map((item) => (
-              <button
-                className={`${nav.navItem} ${item.id === state.activePage ? nav.navItemActive : ''}`}
-                data-page={item.id}
-                key={item.id}
-                onClick={() => handleNavClick(item.id)}
-                type="button"
-              >
-                <small className={nav.navEyebrow}>{item.eyebrow}</small>
-                <span className={nav.navLabel}>{item.label}</span>
-              </button>
-            ))}
+            {navItems
+              .filter((item) => item.id === 'dashboard' || item.id === 'settings')
+              .map((item) => (
+                <div key={item.id}>
+                  {link({ page: item.id as 'dashboard' | 'settings' }, item.label)}
+                </div>
+              ))}
           </nav>
         </aside>
         <main className={layout.mainShell}>
           <header className={layout.topbar}>
+            <nav aria-label={ui.navAriaLabel} className={nav.topNav}>
+              {navItems
+                .filter(
+                  (item) =>
+                    item.id !== 'workspace' &&
+                    item.id !== 'factor-lab' &&
+                    item.id !== 'experiments' &&
+                    item.id !== 'dashboard' &&
+                    item.id !== 'settings'
+                )
+                .map((item) => {
+                  const target = { page: item.id } as ResearchLocation;
+                  return (
+                    <a
+                      className={`${nav.navItem} ${item.id === state.activePage ? nav.navItemActive : ''}`}
+                      aria-current={item.id === state.activePage ? 'page' : undefined}
+                      data-page={item.id}
+                      key={item.id}
+                      href={hrefFor(target)}
+                      onClick={(event) => followLink(event, () => navigate(target))}
+                    >
+                      <span className={nav.navLabel}>{item.label}</span>
+                    </a>
+                  );
+                })}
+            </nav>
             <div className={layout.topbarStatus}>
               <span className={`${layout.statusLight} statusPulse`} />
               <span>{pageStatus}</span>
@@ -176,14 +210,7 @@ export default function App() {
           )}
           <section className={layout.contentGrid}>
             <div className={layout.primaryColumn}>
-              {state.activePage === 'factor-lab' ? (
-                <FactorLabContent
-                  factors={factors}
-                  factorEvalResults={factorEvalResults}
-                  ui={ui}
-                  language={language}
-                />
-              ) : isGeneratedReportPage && activeReport ? (
+              {isGeneratedReportPage && activeReport ? (
                 activeBacktestReport ? (
                   <Suspense fallback={<ReportSummary report={activeReport} ui={ui} />}>
                     <FullReport
@@ -196,65 +223,101 @@ export default function App() {
                 ) : (
                   <>
                     <ReportSummary report={activeReport} ui={ui} />
-                    <ChartMockup
-                      ariaLabel={ui.chartAriaLabel}
-                      priceUp={reportUiCopy.chartLabels.priceUp}
-                      priceDown={reportUiCopy.chartLabels.priceDown}
-                    />
                   </>
                 )
-              ) : state.activePage === 'workspace' && workspaceEntryStrategy ? (
-                <WorkspacePage
-                  strategy={workspaceEntryStrategy}
-                  onBack={() => {
-                    setWorkspaceEntryStrategy(null);
-                    handleNavClick('strategy');
-                  }}
-                  language={language}
-                  ui={ui}
-                  onBacktestComplete={(result) => {
-                    if (!workspaceEntryStrategy) return;
-                    registerBacktestResult({ ...result, strategy: workspaceEntryStrategy });
-                  }}
-                />
               ) : (
                 <>
-                  <ChartMockup
-                    ariaLabel={ui.chartAriaLabel}
-                    priceUp={reportUiCopy.chartLabels.priceUp}
-                    priceDown={reportUiCopy.chartLabels.priceDown}
-                  />
-                  {state.activePage === 'dashboard' && <ActivityFeed jobs={allJobs} ui={ui} />}
-                  {state.activePage === 'strategy' && (
-                    <StrategyPage
-                      strategies={strategies}
-                      onEnterWorkspace={(strategy) => {
-                        setWorkspaceEntryStrategy(strategy);
-                        handleNavClick('workspace');
-                      }}
-                      ui={ui}
-                      language={language}
-                    />
+                  {location.page === 'workspace' && (
+                    <>
+                      {link({ page: 'strategy' }, ui.navigation.chooseStrategy)}
+                      {location.strategyId &&
+                        (strategiesLoading ? (
+                          <p>{ui.navigation.loading}</p>
+                        ) : strategiesError ? (
+                          <p>{ui.navigation.loadError}</p>
+                        ) : !workspaceEntryStrategy ? (
+                          <p>{ui.navigation.notFound}</p>
+                        ) : !canEnterWorkspace(workspaceEntryStrategy) ? (
+                          <p>{workspaceUnavailableReason(workspaceEntryStrategy, ui)}</p>
+                        ) : (
+                          <WorkspacePage
+                            key={workspaceEntryStrategy.id}
+                            strategy={workspaceEntryStrategy}
+                            onBack={() => navigate({ page: 'strategy' })}
+                            language={language}
+                            ui={ui}
+                            onBacktestComplete={(result) =>
+                              registerBacktestResult({
+                                ...result,
+                                strategy: workspaceEntryStrategy,
+                              })
+                            }
+                          />
+                        ))}
+                    </>
                   )}
-                  {state.activePage === 'backtest' && !activeReport && (
-                    <BacktestHistory
-                      jobs={allJobs}
-                      onViewReport={handleViewReport}
-                      reportJobIds={reportJobIds}
-                      ui={ui}
-                    />
-                  )}
-                  {state.activePage === 'experiments' && <ExperimentTable ui={ui} />}
-                  {state.activePage === 'data' && <DataCoveragePanel ui={ui} />}
-                  {state.activePage === 'jobs' && (
-                    <JobList
-                      jobs={allJobs}
-                      onViewReport={handleViewReport}
-                      reportJobIds={reportJobIds}
-                      ui={ui}
-                    />
-                  )}
-                  {state.activePage === 'research' && <ResearchPage copy={researchCopy} />}
+                  {location.page === 'dashboard' && <ActivityFeed jobs={allJobs} ui={ui} />}
+                  {location.page === 'strategy' &&
+                    (strategiesLoading ? (
+                      <p>{ui.navigation.loading}</p>
+                    ) : strategiesError ? (
+                      <p>{ui.navigation.loadError}</p>
+                    ) : (
+                      <StrategyPage
+                        strategies={strategies}
+                        onEnterWorkspace={(strategy) =>
+                          navigate({ page: 'workspace', strategyId: strategy.id })
+                        }
+                        ui={ui}
+                        language={language}
+                      />
+                    ))}
+                  {location.page === 'backtest' &&
+                    (location.reportId ? (
+                      <p>{detailMessage(reportDetail)}</p>
+                    ) : location.runId ? (
+                      <p>{ui.navigation.runUnavailable}</p>
+                    ) : reportList.loading ? (
+                      <p>{ui.navigation.loading}</p>
+                    ) : reportList.error ? (
+                      <p>{ui.navigation.loadError}</p>
+                    ) : (
+                      <BacktestHistory
+                        reports={reportList.data ?? []}
+                        navigate={navigate}
+                        ui={ui}
+                        language={language}
+                      />
+                    ))}
+                  {location.page === 'data' && <DataCoveragePanel ui={ui} />}
+                  {location.page === 'jobs' &&
+                    (location.taskId ? (
+                      activeJob ? (
+                        <JobList
+                          jobs={[activeJob]}
+                          onViewReport={handleViewReport}
+                          reportJobIds={reportJobIds}
+                          ui={ui}
+                        />
+                      ) : (
+                        <p>{detailMessage(taskDetail)}</p>
+                      )
+                    ) : tasksLoading ? (
+                      <p>{ui.navigation.loading}</p>
+                    ) : tasksError ? (
+                      <p>{ui.navigation.loadError}</p>
+                    ) : allJobs.length === 0 ? (
+                      <p>{ui.navigation.emptyTasks}</p>
+                    ) : (
+                      <JobList
+                        jobs={allJobs}
+                        taskLink={(job) => link({ page: 'jobs', taskId: job.id }, job.name)}
+                        onViewReport={handleViewReport}
+                        reportJobIds={reportJobIds}
+                        ui={ui}
+                      />
+                    ))}
+                  {location.page === 'research' && <ResearchPage copy={researchCopy} />}
                 </>
               )}
             </div>

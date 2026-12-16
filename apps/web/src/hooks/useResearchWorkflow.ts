@@ -3,16 +3,48 @@ import {
   createResearchReport,
   createBacktestReportFull,
   mapBacktestResultToReport,
-  isPageId,
-  localizeResearchJob,
-  type AppState,
   type LanguageCode,
   type ResearchJob,
   type ResearchReport,
   type BacktestReportFull,
   type StrategyRow,
 } from '../appData';
-import { fetchReports, fetchReport } from '../api/reports';
+import { fetchReports, fetchReport, type ApiReportSummary } from '../api/reports';
+import { fetchTask, type ApiTask } from '../api/tasks';
+import { ApiError } from '../api/client';
+import { hrefFor, readLocation, type ResearchLocation } from '../navigation';
+import { useApi } from './useApi';
+
+function useDetail<T>(id: string | undefined, fetcher: (id: string) => Promise<T>) {
+  const [result, setResult] = useState<{ id: string; data?: T; error?: 'missing' | 'error' }>();
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    setResult(undefined);
+    fetcher(id).then(
+      (data) => {
+        if (!cancelled) setResult(data ? { id, data } : { id, error: 'missing' });
+      },
+      (error: unknown) => {
+        if (!cancelled)
+          setResult({
+            id,
+            error: error instanceof ApiError && error.status === 404 ? 'missing' : 'error',
+          });
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [id, fetcher]);
+  return {
+    data: result?.id === id ? result?.data : undefined,
+    error: result?.id === id ? result?.error : undefined,
+    loading: Boolean(id && result?.id !== id),
+  };
+}
+
+const listReports = () => fetchReports({ limit: 50 });
 
 function formatReportTime(language: LanguageCode): string {
   return new Date().toLocaleTimeString(language === 'zh' ? 'zh-CN' : 'en-US', { hour12: false });
@@ -27,150 +59,78 @@ function formatDate(ts: number): string {
 }
 
 export function useResearchWorkflow(language: LanguageCode) {
-  const [state, setState] = useState<AppState>(() => ({ activePage: 'dashboard' }));
-  const [jobs, _setJobs] = useState<ResearchJob[]>([]);
+  const [location, setLocation] = useState(() => readLocation(window.location.search));
   const [reports, setReports] = useState<ResearchReport[]>([]);
   const [backtestReports, setBacktestReports] = useState<BacktestReportFull[]>([]);
-  const [activeReportId, setActiveReportId] = useState<string | undefined>();
+  const reportList = useApi<ApiReportSummary[]>(
+    listReports,
+    ['backtest', 'jobs'].includes(location.page)
+  );
+  const reportId = location.page === 'backtest' ? location.reportId : undefined;
+  const taskId = location.page === 'jobs' ? location.taskId : undefined;
+  const localReport = reports.find((report) => report.id === reportId);
+  const reportDetail = useDetail(localReport ? undefined : reportId, fetchReport);
+  const taskDetail = useDetail<ApiTask>(taskId, fetchTask);
 
-  // 初始化时加载历史报告列表
   useEffect(() => {
-    let cancelled = false;
-    fetchReports({ limit: 50 })
-      .then(async (summaries) => {
-        if (cancelled) return;
-        const historicalResearchReports: ResearchReport[] = [];
-        const historicalReports: BacktestReportFull[] = [];
-        const locale = language === 'zh' ? 'zh-CN' : 'en-US';
+    const restore = () => setLocation(readLocation(window.location.search));
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
 
-        const detailPromises = summaries.map((s) => fetchReport(s.id).catch(() => null));
-        const details = await Promise.all(detailPromises);
-        if (cancelled) return;
+  const navigate = useCallback((next: ResearchLocation) => {
+    const href = hrefFor(next);
+    if (window.location.search !== href) window.history.pushState(null, '', href);
+    setLocation(next);
+  }, []);
 
-        summaries.forEach((s, index) => {
-          const reportId = `report-${s.id}`;
-          const generatedAt = new Date(s.createdAt).toLocaleTimeString(locale, { hour12: false });
+  const activeReport = useMemo(() => {
+    if (localReport) return localReport;
+    const detail = reportDetail.data;
+    if (!detail) return undefined;
+    return createResearchReport(
+      {
+        id: detail.id,
+        jobId: detail.taskId,
+        sequence: 1,
+        generatedAt: new Date(detail.createdAt).toLocaleTimeString(
+          language === 'zh' ? 'zh-CN' : 'en-US'
+        ),
+      },
+      language
+    );
+  }, [localReport, reportDetail.data, language]);
 
-          historicalResearchReports.push(
-            createResearchReport(
-              { id: reportId, jobId: s.taskId, sequence: index + 1, generatedAt },
-              language
-            )
-          );
+  const activeBacktestReport = useMemo(() => {
+    if (localReport)
+      return backtestReports.find((report) => report.id === `backtest-full-${reportId}`);
+    const detail = reportDetail.data;
+    if (!detail?.reportData) return undefined;
+    return createBacktestReportFull({
+      ...detail.reportData,
+      id: `backtest-full-${detail.id}`,
+      taskId: detail.taskId,
+      status: 'completed',
+      generatedAt: activeReport?.generatedAt,
+      strategyName: detail.strategyName,
+    });
+  }, [activeReport, backtestReports, localReport, reportDetail.data, reportId]);
 
-          const detail = details[index];
-          if (detail?.reportData) {
-            const { id: _apiId, ...rdRest } = detail.reportData as Partial<BacktestReportFull> & {
-              id?: string;
-            };
-            historicalReports.push(
-              createBacktestReportFull({
-                id: `backtest-full-${reportId}`,
-                taskId: s.taskId,
-                status: 'completed',
-                generatedAt,
-                strategyName: s.strategyName,
-                ...rdRest,
-              })
-            );
-          } else {
-            const defaults = createBacktestReportFull();
-            historicalReports.push(
-              createBacktestReportFull({
-                id: `backtest-full-${reportId}`,
-                taskId: s.taskId,
-                status: 'completed',
-                generatedAt,
-                strategyName: s.strategyName,
-                overview: {
-                  ...defaults.overview,
-                  name: s.strategyName,
-                  instruments: [s.symbol],
-                  frequency: s.timeframe,
-                  timeRange: {
-                    start: s.startTime ? new Date(s.startTime).toISOString().slice(0, 10) : '',
-                    end: s.endTime ? new Date(s.endTime).toISOString().slice(0, 10) : '',
-                  },
-                },
-                returnMetrics: {
-                  ...defaults.returnMetrics,
-                  totalReturn: s.totalReturn,
-                  annualizedReturn: s.annualizedReturn,
-                },
-                riskMetrics: {
-                  ...defaults.riskMetrics,
-                  maxDrawdown: s.maxDrawdown,
-                },
-                riskAdjMetrics: {
-                  ...defaults.riskAdjMetrics,
-                  sharpeRatio: s.sharpeRatio,
-                },
-                tradeStats: {
-                  ...defaults.tradeStats,
-                  winRate: s.winRate,
-                  totalTrades: s.totalTrades,
-                },
-              })
-            );
-          }
-        });
-
-        setReports((current) => {
-          const existing = new Set(current.map((r) => r.id));
-          const merged = [...current];
-          for (const r of historicalResearchReports) {
-            if (!existing.has(r.id)) merged.push(r);
-          }
-          return merged;
-        });
-        setBacktestReports((current) => {
-          const existing = new Set(current.map((r) => r.id));
-          const merged = [...current];
-          for (const r of historicalReports) {
-            if (!existing.has(r.id)) merged.push(r);
-          }
-          return merged;
-        });
-
-        if (!cancelled) {
-          setActiveReportId((current) => {
-            if (current) return current;
-            return historicalResearchReports[0]?.id;
-          });
-        }
-      })
-      .catch(() => {
-        // API 不可用，忽略
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [language]);
-
-  const localizedJobs = useMemo(
-    () => jobs.map((job) => localizeResearchJob(job, language)),
-    [jobs, language]
-  );
-  const activeReport = useMemo(
-    () => reports.find((report) => report.id === activeReportId),
-    [activeReportId, reports]
-  );
-  const activeBacktestReport = useMemo(
-    () => backtestReports.find((r) => r.id === `backtest-full-${activeReportId}`),
-    [activeReportId, backtestReports]
-  );
-  const reportJobIds = useMemo(() => reports.map((report) => report.jobId), [reports]);
+  const reportJobIds = [
+    ...reports.map((report) => report.jobId),
+    ...(reportList.data ?? []).map((report) => report.taskId),
+  ];
 
   function handleNavClick(pageId: string) {
-    if (isPageId(pageId)) {
-      setState((current) => ({ ...current, activePage: pageId }));
-    }
+    const next = readLocation(hrefFor({ page: pageId } as ResearchLocation));
+    if (next.page === pageId) navigate(next);
   }
 
   /** 注册回测结果（从 WorkspacePage 回流，让"回测报告"和"任务中心"可见） */
   const registerBacktestResult = useCallback(
     (params: {
       taskId: string;
+      reportId?: string;
       taskResult: Record<string, unknown> | undefined;
       strategy: StrategyRow;
       config: {
@@ -183,7 +143,8 @@ export function useResearchWorkflow(language: LanguageCode) {
     }) => {
       const { taskId, taskResult, strategy, config } = params;
       const generatedAt = formatReportTime(language);
-      const reportId = `report-${Date.now()}`;
+      const persistedReportId = params.reportId;
+      const reportId = persistedReportId ?? `report-${Date.now()}`;
       const fullReportId = `backtest-full-${reportId}`;
 
       const nextReport = createResearchReport(
@@ -239,33 +200,30 @@ export function useResearchWorkflow(language: LanguageCode) {
 
       setReports((current) => [nextReport, ...current]);
       setBacktestReports((current) => [nextBacktestReport, ...current]);
-      setActiveReportId(nextReport.id);
+      navigate({ page: 'backtest', reportId });
     },
-    [language, reports.length]
+    [language, navigate, reports.length]
   );
 
   function handleViewReport(job: ResearchJob) {
-    const report = reports.find((item) => item.jobId === job.id);
-    if (!report) {
-      return;
-    }
-    setActiveReportId(report.id);
-    setState((current) => ({ ...current, activePage: 'backtest' }));
+    const report =
+      reports.find((item) => item.jobId === job.id) ??
+      reportList.data?.find((item) => item.taskId === job.id);
+    if (report) navigate({ page: 'backtest', reportId: report.id });
   }
 
-  function handleSwitchBacktestReport(reportId: string) {
-    const btReport = backtestReports.find((r) => r.id === reportId);
-    if (!btReport) return;
-    const runId = btReport.id.replace('backtest-full-', '');
-    const reportIdMatch = reports.find((r) => r.id === runId);
-    if (reportIdMatch) {
-      setActiveReportId(reportIdMatch.id);
-    }
+  function handleSwitchBacktestReport(id: string) {
+    if (id.startsWith('backtest-full-'))
+      navigate({ page: 'backtest', reportId: id.slice('backtest-full-'.length) });
   }
 
   return {
-    state,
-    localizedJobs,
+    state: { activePage: location.page },
+    location,
+    navigate,
+    reportList,
+    reportDetail,
+    taskDetail,
     activeReport,
     activeBacktestReport,
     backtestReports,

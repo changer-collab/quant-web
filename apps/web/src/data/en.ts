@@ -4,10 +4,10 @@ import { FactorStatus, FactorEvalTab } from './types';
 export const enContent: LanguageContent = {
   navItems: [
     { id: 'dashboard', label: 'Dashboard', eyebrow: '' },
-    { id: 'strategy', label: 'Strategy Center', eyebrow: '' },
+    { id: 'strategy', label: 'Strategy Library', eyebrow: '' },
     { id: 'factor-lab', label: 'Factor Lab', eyebrow: '' },
     { id: 'workspace', label: 'Research Workspace', eyebrow: '' },
-    { id: 'backtest', label: 'Backtest Report', eyebrow: '' },
+    { id: 'backtest', label: 'Backtest History', eyebrow: '' },
     { id: 'experiments', label: 'Experiments', eyebrow: '' },
     { id: 'data', label: 'Data Center', eyebrow: '' },
     { id: 'jobs', label: 'Jobs', eyebrow: '' },
@@ -38,7 +38,7 @@ export const enContent: LanguageContent = {
       ],
     },
     strategy: {
-      title: 'Strategy Center',
+      title: 'Strategy Library',
       subtitle: 'Browse all strategies grouped by category and subcategory.',
       status: 'All strategies loaded',
       heroMetrics: [
@@ -118,7 +118,7 @@ export const enContent: LanguageContent = {
       ],
     },
     backtest: {
-      title: 'Backtest Report',
+      title: 'Backtest History',
       subtitle:
         'A unified report that changes metrics based on traditional, high-frequency, or AI strategy type.',
       status: 'Backtest completed 14:28:09',
@@ -784,6 +784,26 @@ export const enContent: LanguageContent = {
     },
     /** 空状态 */
     emptyStrategies: 'No strategies yet. Create your first one in the workspace.',
+    navigation: {
+      loading: 'Loading…',
+      loadError: 'Loading failed. Try again later.',
+      notFound: 'Record not found.',
+      chooseStrategy: 'Choose a strategy from the library',
+      runUnavailable: 'Backtest run details are currently unavailable.',
+      emptyTasks: 'No tasks yet.',
+      unknownCapability: 'Run capability is currently unavailable',
+      componentOnly: 'This component needs a complete strategy',
+      notReleased: 'This strategy is currently unavailable',
+      roles: {
+        standalone: 'Standalone strategy',
+        selector: 'Selector',
+        timing: 'Timing component',
+        position: 'Position component',
+      },
+      markets: 'Market',
+      timeframes: 'Timeframe',
+      warmupBars: 'Warm-up bars',
+    },
     emptyJobs: 'No research jobs yet. Run a study to see results here.',
     emptyFactors: 'No factors defined yet. Create one to start evaluating.',
     /** 指标说明 */

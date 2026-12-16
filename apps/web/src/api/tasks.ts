@@ -45,7 +45,7 @@ export function fetchTasks(type?: ApiTaskType): Promise<ApiTask[]> {
 }
 
 export function fetchTask(id: string): Promise<ApiTask> {
-  return apiGet<ApiTask>(`/tasks/${id}`);
+  return apiGet<ApiTask>(`/tasks/${encodeURIComponent(id)}`);
 }
 
 export function submitBacktest(payload: {

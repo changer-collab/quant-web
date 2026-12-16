@@ -173,3 +173,18 @@
     grid-template-columns: repeat(2, minmax(130px, 1fr));
   }
 }
+
+.topNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.topNav .navItem {
+  width: auto;
+  text-decoration: none;
+}
+
+.topNav .navItem::after {
+  display: none;
+}

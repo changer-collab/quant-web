@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useResearchWorkflow } from '../src/hooks/useResearchWorkflow';
 import { getStrategies } from '../src/appData';
@@ -8,11 +8,13 @@ vi.mock('../src/api/reports', () => ({
   fetchReport: vi.fn().mockResolvedValue(null),
 }));
 
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('Research workflow integration', () => {
   it('complete flow: register backtest result → view report', async () => {
     const { result } = renderHook(() => useResearchWorkflow('en'));
 
-    expect(result.current.state.activePage).toBe('dashboard');
+    expect(result.current.state.activePage).toBe('strategy');
     expect(result.current.reportJobIds).toEqual([]);
 
     act(() => result.current.handleNavClick('strategy'));
@@ -20,7 +22,7 @@ describe('Research workflow integration', () => {
 
     const strategy = getStrategies('en').find((item) => item.id === 'dual_ma')!;
 
-    act(() => {
+    await act(async () => {
       result.current.registerBacktestResult({
         taskId: 'task-int-1',
         taskResult: { backtestResult: { metrics: { totalReturn: 0.2 } } },
@@ -59,7 +61,7 @@ describe('Research workflow integration', () => {
 
     const strategy = getStrategies('zh').find((item) => item.id === 'dual_ma')!;
 
-    act(() => {
+    await act(async () => {
       result.current.registerBacktestResult({
         taskId: 'task-int-zh',
         taskResult: { backtestResult: {} },
@@ -102,7 +104,7 @@ describe('Research workflow integration', () => {
 
     const strategy = getStrategies('en').find((item) => item.id === 'strategy-ai-micro-alpha')!;
 
-    act(() => {
+    await act(async () => {
       result.current.registerBacktestResult({
         taskId: 'task-int-ai',
         taskResult: { backtestResult: {} },
