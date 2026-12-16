@@ -1,24 +1,26 @@
 .panel {
-  padding: 22px;
-  margin: 16px 0;
-  background: var(--surface, #fff);
-  border: 1px solid #dbe3ed;
-  border-radius: 14px;
+  min-width: 0;
+  padding: var(--space-2xl);
+  color: var(--text);
+  background: var(--gradient-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
   overflow-wrap: anywhere;
 }
 .panel a {
-  color: #1761ac;
+  color: var(--cyan);
 }
 .row {
   display: flex;
   gap: 16px;
   align-items: center;
   flex-wrap: wrap;
+  min-width: 0;
   padding: 12px 0;
 }
 .fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
   gap: 16px;
   margin: 22px 0;
 }
@@ -31,24 +33,52 @@
 .fields select,
 .panel button {
   padding: 10px;
-  border: 1px solid #c7d3de;
-  border-radius: 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
   min-width: 0;
-  background: white;
-  color: #213954;
+  background: var(--bg);
+  color: var(--text);
 }
 .panel button:enabled {
-  background: #155da1;
-  color: white;
+  border-color: var(--green);
+  background: var(--panel-2);
+  color: var(--green);
   cursor: pointer;
 }
 .panel button:disabled {
   opacity: 0.55;
 }
 .panel pre {
+  min-width: 0;
   overflow: auto;
   max-height: 400px;
 }
+.panel figure {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.panel svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.chartLegend {
+  color: var(--cyan);
+}
+.chartBenchmark {
+  color: var(--amber);
+}
+.benchmarkLine {
+  stroke: var(--amber);
+}
+.equityLine {
+  stroke: var(--cyan);
+}
+.panel strong,
+.panel a {
+  overflow-wrap: anywhere;
+}
 .panel [role='alert'] {
-  color: #b33621;
+  color: var(--red);
 }

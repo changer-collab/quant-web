@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ResearchCandidate, ResearchEvent, ResearchSessionDetail } from '../api/research';
 import { useResearchSessions } from '../hooks/useResearchSessions';
 import { hrefFor } from '../navigation';
@@ -56,6 +56,11 @@ export function ResearchPage({
     assign,
   } = useResearchSessions();
   const [selected, setSelected] = useState<ResearchSessionDetail | null>(null);
+  const [activeDetail, setActiveDetail] = useState<{
+    id: string;
+    status: 'loading' | 'ready' | 'failed';
+  } | null>(null);
+  const detailRequest = useRef(0);
   const c = labels(language);
   const sessions = strategyId
     ? allSessions.filter((item) => item.strategy === strategyId)
@@ -71,17 +76,20 @@ export function ResearchPage({
   const [idea, setIdea] = useState('');
   const [error, setError] = useState('');
 
-  const selectSession = useCallback(
-    async (id: string): Promise<void> => {
-      try {
-        setSelected(await getDetail(id));
-        setError('');
-      } catch {
-        setError(copy.saveFailed);
-      }
-    },
-    [copy.saveFailed, getDetail]
-  );
+  async function selectSession(id: string): Promise<void> {
+    const request = ++detailRequest.current;
+    setSelected(null);
+    setActiveDetail({ id, status: 'loading' });
+    setError('');
+    try {
+      const detail = await getDetail(id);
+      if (request !== detailRequest.current) return;
+      setSelected(detail);
+      setActiveDetail({ id, status: 'ready' });
+    } catch {
+      if (request === detailRequest.current) setActiveDetail({ id, status: 'failed' });
+    }
+  }
 
   const fieldLabels = useMemo(
     () => ({
@@ -101,11 +109,11 @@ export function ResearchPage({
 
   async function handleAddIdea(): Promise<void> {
     if (!strategy.trim() || !idea.trim()) return;
+    const request = detailRequest.current;
     try {
       const session = await addIdea({ strategy, content: idea });
-      await selectSession(session.id);
       setIdea('');
-      setError('');
+      if (request === detailRequest.current) await selectSession(session.id);
     } catch {
       setError(copy.saveFailed);
     }
@@ -113,48 +121,52 @@ export function ResearchPage({
 
   async function handleSave(): Promise<void> {
     if (!selected) return;
+    const request = detailRequest.current;
     try {
       const session = await save(selected.session.id, {
         title: selected.session.title,
         candidate: selected.session.candidate,
       });
+      if (request !== detailRequest.current) return;
       setSelected((current) => (current ? { ...current, session } : current));
       setError('');
     } catch {
-      setError(copy.saveFailed);
+      if (request === detailRequest.current) setError(copy.saveFailed);
     }
   }
 
   async function handleFinish(): Promise<void> {
     if (!selected) return;
+    const request = detailRequest.current;
     try {
       const session = await finish(selected.session.id);
+      if (request !== detailRequest.current) return;
       setSelected((current) => (current ? { ...current, session } : current));
       setError('');
     } catch {
-      setError(copy.saveFailed);
+      if (request === detailRequest.current) setError(copy.saveFailed);
     }
   }
 
   async function handleExclude(eventId: string): Promise<void> {
     if (!selected) return;
+    const request = detailRequest.current;
     try {
       await exclude(selected.session.id, eventId);
-      await selectSession(selected.session.id);
-      setError('');
+      if (request === detailRequest.current) await selectSession(selected.session.id);
     } catch {
-      setError(copy.saveFailed);
+      if (request === detailRequest.current) setError(copy.saveFailed);
     }
   }
 
   async function handleAssign(eventId: string): Promise<void> {
     if (!selected || !candidateEditable) return;
+    const request = detailRequest.current;
     try {
       await assign(selected.session.id, eventId);
-      await selectSession(selected.session.id);
-      setError('');
+      if (request === detailRequest.current) await selectSession(selected.session.id);
     } catch {
-      setError(copy.saveFailed);
+      if (request === detailRequest.current) setError(copy.saveFailed);
     }
   }
 
@@ -194,7 +206,8 @@ export function ResearchPage({
         {sessions.length === 0 ? <p className={styles.empty}>{copy.empty}</p> : null}
         {sessions.map((session) => (
           <button
-            className={selected?.session.id === session.id ? styles.sessionActive : styles.session}
+            aria-pressed={activeDetail?.id === session.id}
+            className={activeDetail?.id === session.id ? styles.sessionActive : styles.session}
             key={session.id}
             onClick={() => void selectSession(session.id)}
             type="button"
@@ -247,7 +260,20 @@ export function ResearchPage({
       </section>
 
       <section className={styles.detail}>
-        {selected ? (
+        {activeDetail?.status === 'loading' ? (
+          <p className={styles.empty} role="status">
+            {c.loading}
+          </p>
+        ) : activeDetail?.status === 'failed' ? (
+          <div className={styles.actions}>
+            <p className={styles.error} role="alert">
+              {c.failed}
+            </p>
+            <button onClick={() => void selectSession(activeDetail.id)} type="button">
+              {c.retry}
+            </button>
+          </div>
+        ) : selected ? (
           <>
             <label>
               {copy.title}
@@ -270,7 +296,7 @@ export function ResearchPage({
                 <textarea
                   disabled={!candidateEditable}
                   onChange={(event) => updateCandidate(field, event.target.value)}
-                  value={selected.session.candidate[field]}
+                  value={selected.session.candidate?.[field] ?? ''}
                 />
               </label>
             ))}
