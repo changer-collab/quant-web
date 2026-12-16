@@ -121,6 +121,20 @@ export function useResearchWorkflow(language: LanguageCode) {
     ...(reportList.data ?? []).map((report) => report.taskId),
   ];
 
+  const reportOptions = [
+    ...new Map(
+      [
+        ...(reportList.data ?? []).map((report) => ({
+          id: `backtest-full-${report.id}`,
+          strategyName: report.strategyName,
+          generatedAt: new Date(report.createdAt).toLocaleDateString(language),
+        })),
+        ...backtestReports,
+        ...(activeBacktestReport ? [activeBacktestReport] : []),
+      ].map((report) => [report.id, report])
+    ).values(),
+  ];
+
   function handleNavClick(pageId: string) {
     const next = readLocation(hrefFor({ page: pageId } as ResearchLocation));
     if (next.page === pageId) navigate(next);
@@ -228,6 +242,7 @@ export function useResearchWorkflow(language: LanguageCode) {
     activeBacktestReport,
     backtestReports,
     reportJobIds,
+    reportOptions,
     handleNavClick,
     registerBacktestResult,
     handleViewReport,

@@ -784,6 +784,24 @@ export const enContent: LanguageContent = {
     },
     /** 空状态 */
     emptyStrategies: 'No strategies yet. Create your first one in the workspace.',
+    release: {
+      totalReturn: 'Total return',
+      running: 'In progress',
+      coverage: 'No verifiable coverage',
+      noInstruments: 'No instruments',
+      source: 'Source',
+      symbol: 'Instrument',
+      start: 'Start date',
+      end: 'End date',
+      query: 'Query coverage',
+      expected: 'Expected bars',
+      actual: 'Recorded bars',
+      noComparison: 'No comparable reports',
+      incomplete: 'A report lacks a frequency, date range, benchmark or metric definition.',
+      different:
+        'The reports use different frequencies, date ranges, benchmarks or metric definitions.',
+      runDisabled: 'Task submission is temporarily unavailable.',
+    },
     navigation: {
       loading: 'Loading…',
       loadError: 'Loading failed. Try again later.',

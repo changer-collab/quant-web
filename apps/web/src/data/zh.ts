@@ -729,6 +729,23 @@ export const zhContent: LanguageContent = {
     },
     /** 空状态 */
     emptyStrategies: '暂无策略。在研究台中创建第一个策略。',
+    release: {
+      totalReturn: '累计收益',
+      running: '进行中',
+      coverage: '没有可验证覆盖',
+      noInstruments: '暂无标的',
+      source: '来源',
+      symbol: '标的',
+      start: '开始日期',
+      end: '结束日期',
+      query: '查询覆盖',
+      expected: '预期 K 线',
+      actual: '已有 K 线',
+      noComparison: '暂无可比较报告',
+      incomplete: '报告缺少频率、投资区间、基准或指标口径。',
+      different: '报告的频率、投资区间、基准或指标口径不一致。',
+      runDisabled: '任务提交暂不可用。',
+    },
     navigation: {
       loading: '加载中…',
       loadError: '加载失败，请稍后重试。',

@@ -1,129 +1,110 @@
+import { useState } from 'react';
 import type { UiCopy } from '../appData';
+import { apiGet } from '../api/client';
+import { fetchInstruments } from '../api/data';
+import { useApi } from '../hooks/useApi';
 import s from '../styles/data-coverage.module.css';
 
-interface MarketRow {
-  market: string;
-  instruments: number;
-  coverage: string;
-  tickSince: string;
-  lastSync: string;
-}
-
-const MOCK_MARKETS: MarketRow[] = [
-  {
-    market: 'CSI 500',
-    instruments: 512,
-    coverage: '99.1%',
-    tickSince: '2019-06',
-    lastSync: '14:28:09',
-  },
-  {
-    market: 'CSI 300',
-    instruments: 306,
-    coverage: '98.7%',
-    tickSince: '2019-01',
-    lastSync: '14:27:55',
-  },
-  {
-    market: 'CSI 1000',
-    instruments: 1004,
-    coverage: '97.3%',
-    tickSince: '2020-03',
-    lastSync: '14:26:40',
-  },
-  {
-    market: 'SSE Main Board',
-    instruments: 1692,
-    coverage: '96.8%',
-    tickSince: '2018-07',
-    lastSync: '14:25:12',
-  },
-  {
-    market: 'SZSE SME',
-    instruments: 1002,
-    coverage: '95.2%',
-    tickSince: '2019-11',
-    lastSync: '14:24:30',
-  },
-  {
-    market: 'Star Market',
-    instruments: 296,
-    coverage: '93.4%',
-    tickSince: '2021-04',
-    lastSync: '14:23:18',
-  },
-];
-
-function barClass(coverage: string) {
-  const num = parseFloat(coverage);
-  if (num >= 98) return s.barFill;
-  if (num >= 95) return s.barFillMid;
-  return s.barFillLow;
+interface Counts {
+  actualCount: number;
+  totalExpected: number;
+  symbol?: string;
+  source?: string;
 }
 
 export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
+  const instruments = useApi(fetchInstruments);
+  const [symbol, setSymbol] = useState('');
+  const [source, setSource] = useState('');
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+  const coverage = useApi(async () => {
+    const query = new URLSearchParams({
+      source: source.trim(),
+      symbol,
+      start: String(Date.parse(start + 'T00:00:00+08:00')),
+      end: String(Date.parse(end + 'T23:59:59.999+08:00')),
+    });
+    const counts = await apiGet<Counts>('/data/coverage?' + query);
+    return { counts, symbol, source: source.trim(), start, end };
+  }, false);
+  const response = coverage.data;
+  const result =
+    response?.symbol === symbol &&
+    response.source === source.trim() &&
+    response.start === start &&
+    response.end === end &&
+    response.counts.symbol === symbol &&
+    response.counts.source === source.trim()
+      ? response.counts
+      : undefined;
+  const fields = ui.release;
   return (
     <section className={s.panel}>
       <h3>{ui.dataCoverageTitle}</h3>
-
-      {/* Summary stats */}
-      <div className={s.summaryRow}>
-        <div className={s.statCard}>
-          <span className={`${s.statValue} ${s.statGreen}`}>4,812</span>
-          <span className={s.statLabel}>{ui.dataCoverageFields.instruments}</span>
-        </div>
-        <div className={s.statCard}>
-          <span className={`${s.statValue} ${s.statCyan}`}>2018</span>
-          <span className={s.statLabel}>{ui.dataCoverageFields.tickSince}</span>
-        </div>
-        <div className={s.statCard}>
-          <span className={`${s.statValue} ${s.statGreen}`}>99.1%</span>
-          <span className={s.statLabel}>{ui.dataCoverageFields.minuteCoverage}</span>
-        </div>
-        <div className={s.statCard}>
-          <span className={`${s.statValue} ${s.statWarn}`}>0.6%</span>
-          <span className={s.statLabel}>{ui.dataCoverageFields.gaps}</span>
-        </div>
-      </div>
-
-      {/* Market coverage table */}
-      <table className={s.coverageTable}>
-        <thead>
-          <tr>
-            <th>{ui.dataCoverageFields.market}</th>
-            <th>{ui.dataCoverageFields.instruments}</th>
-            <th>{ui.dataCoverageFields.coverage}</th>
-            <th>{ui.dataCoverageFields.tickSince}</th>
-            <th>{ui.dataCoverageFields.lastSync}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {MOCK_MARKETS.map((row) => (
-            <tr key={row.market}>
-              <td>
-                <strong>{row.market}</strong>
-              </td>
-              <td>{row.instruments.toLocaleString()}</td>
-              <td>
-                <div className={s.bar}>
-                  <div className={s.barTrack}>
-                    <i
-                      className={`${s.barFill} ${barClass(row.coverage)}`}
-                      style={{ width: row.coverage }}
-                    />
-                  </div>
-                  <span className={s.barLabel}>{row.coverage}</span>
-                </div>
-              </td>
-              <td>{row.tickSince}</td>
-              <td>
-                <span className={s.syncDot} />
-                {row.lastSync}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {instruments.loading ? (
+        <p>{ui.navigation.loading}</p>
+      ) : instruments.error ? (
+        <p>{ui.navigation.loadError}</p>
+      ) : !instruments.data?.length ? (
+        <p>{fields.noInstruments}</p>
+      ) : (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void coverage.reload();
+          }}
+        >
+          <label>
+            {fields.symbol}
+            <select value={symbol} onChange={(event) => setSymbol(event.target.value)} required>
+              <option value="">—</option>
+              {instruments.data.map((instrument) => (
+                <option key={instrument.symbol} value={instrument.symbol}>
+                  {instrument.symbol} · {instrument.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {fields.source}
+            <input value={source} onChange={(event) => setSource(event.target.value)} required />
+          </label>
+          <label>
+            {fields.start}
+            <input
+              type="date"
+              value={start}
+              onChange={(event) => setStart(event.target.value)}
+              required
+            />
+          </label>
+          <label>
+            {fields.end}
+            <input
+              type="date"
+              min={start}
+              value={end}
+              onChange={(event) => setEnd(event.target.value)}
+              required
+            />
+          </label>
+          <button type="submit" disabled={!source.trim() || coverage.loading}>
+            {fields.query}
+          </button>
+        </form>
+      )}
+      {coverage.loading ? (
+        <p>{ui.navigation.loading}</p>
+      ) : coverage.error ? (
+        <p>{ui.navigation.loadError}</p>
+      ) : result && result.totalExpected > 0 && Number.isFinite(result.actualCount) ? (
+        <p>
+          {fields.actual} {result.actualCount} · {fields.expected} {result.totalExpected}
+        </p>
+      ) : (
+        <p className={s.empty}>{fields.coverage}</p>
+      )}
     </section>
   );
 }

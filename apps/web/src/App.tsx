@@ -8,12 +8,12 @@ import {
 } from './hooks/useStrategies';
 import { useTasks } from './hooks/useTasks';
 import { ErrorBoundary } from './components/error-boundary';
-import { MetricCard } from './components/common';
 import { ReportSummary } from './components/report-summary';
 import { LanguageSettings } from './components/settings';
 import { ActivityFeed } from './components/activity-feed';
 import { StrategyPage } from './components/strategy-page';
 import { WorkspacePage } from './components/workspace-page';
+import { ExperimentTable } from './components/experiment-table';
 import { BacktestHistory } from './components/backtest-history';
 import { DataCoveragePanel } from './components/data-coverage';
 import { JobList } from './components/jobs';
@@ -24,7 +24,6 @@ import type { ResearchJob, JobTemplate } from './appData';
 import layout from './styles/layout.module.css';
 import nav from './styles/nav.module.css';
 import hero from './styles/hero.module.css';
-import infoPanelStyles from './styles/info-panel.module.css';
 import './styles/tokens.css';
 
 const FullReport = lazy(() =>
@@ -45,7 +44,7 @@ export default function App() {
     taskDetail,
     activeReport,
     activeBacktestReport,
-    backtestReports,
+    reportOptions,
     reportJobIds,
     registerBacktestResult,
     handleViewReport,
@@ -80,8 +79,7 @@ export default function App() {
         name: strategyName || `${task.type} #${task.id}`,
         kind: task.type,
         state: task.status,
-        progress:
-          task.progress ?? (task.status === 'completed' ? 100 : task.status === 'running' ? 50 : 0),
+        progress: task.progress,
         strategyName,
         errorMessage: task.error,
         mode: 'non_factor',
@@ -96,48 +94,7 @@ export default function App() {
 
   const isGeneratedReportPage = state.activePage === 'backtest' && Boolean(activeReport);
   const pageTitle = isGeneratedReportPage && activeReport ? activeReport.title : activePage.title;
-  const pageStatus =
-    state.activePage === 'workspace'
-      ? activePage.status
-      : isGeneratedReportPage && activeReport
-        ? activeReport.status
-        : activePage.status;
-  const heroMetrics = useMemo(() => {
-    if (state.activePage === 'workspace') return activePage.heroMetrics;
-    if (isGeneratedReportPage && activeBacktestReport) {
-      const rm = activeBacktestReport.returnMetrics;
-      const rs = activeBacktestReport.riskAdjMetrics;
-      return [
-        {
-          label: '年化收益',
-          value: `${(rm.annualizedReturn * 100).toFixed(1)}%`,
-          tone: rm.annualizedReturn > 0 ? ('good' as const) : ('warn' as const),
-        },
-        {
-          label: '最大回撤',
-          value: `${(activeBacktestReport.riskMetrics.maxDrawdown * 100).toFixed(1)}%`,
-          tone: 'warn' as const,
-        },
-        {
-          label: '夏普比率',
-          value: rs.sharpeRatio.toFixed(2),
-          tone: rs.sharpeRatio > 1 ? ('good' as const) : ('warn' as const),
-        },
-        {
-          label: '交易次数',
-          value: activeBacktestReport.tradeStats.totalTrades.toLocaleString(),
-          tone: 'info' as const,
-        },
-      ];
-    }
-    return activePage.heroMetrics;
-  }, [state.activePage, isGeneratedReportPage, activeBacktestReport, activePage.heroMetrics]);
-  const sections =
-    state.activePage === 'workspace'
-      ? activePage.sections
-      : isGeneratedReportPage && activeReport
-        ? activeReport.diagnostics
-        : activePage.sections;
+  const pageStatus = activeReport?.status;
 
   return (
     <ErrorBoundary>
@@ -188,21 +145,13 @@ export default function App() {
                   );
                 })}
             </nav>
-            <div className={layout.topbarStatus}>
-              <span className={`${layout.statusLight} statusPulse`} />
-              <span>{pageStatus}</span>
-            </div>
+            {pageStatus && <div className={layout.topbarStatus}>{pageStatus}</div>}
           </header>
           <section className={hero.hero}>
             <div>
               <p className={hero.heroEyebrow}>{ui.heroEyebrow}</p>
               <h1 className={hero.heroTitle}>{pageTitle}</h1>
               <span className={hero.heroSubtitle}>{activePage.subtitle}</span>
-            </div>
-            <div className={hero.metricGrid}>
-              {heroMetrics.map((metric) => (
-                <MetricCard key={metric.label} metric={metric} />
-              ))}
             </div>
           </section>
           {state.activePage === 'settings' && (
@@ -216,7 +165,7 @@ export default function App() {
                     <FullReport
                       report={activeBacktestReport}
                       ui={reportUiCopy}
-                      allReports={backtestReports}
+                      allReports={reportOptions}
                       onSwitchReport={handleSwitchBacktestReport}
                     />
                   </Suspense>
@@ -243,6 +192,7 @@ export default function App() {
                           <WorkspacePage
                             key={workspaceEntryStrategy.id}
                             strategy={workspaceEntryStrategy}
+                            allowTaskSubmission={false}
                             onBack={() => navigate({ page: 'strategy' })}
                             language={language}
                             ui={ui}
@@ -282,12 +232,15 @@ export default function App() {
                     ) : reportList.error ? (
                       <p>{ui.navigation.loadError}</p>
                     ) : (
-                      <BacktestHistory
-                        reports={reportList.data ?? []}
-                        navigate={navigate}
-                        ui={ui}
-                        language={language}
-                      />
+                      <>
+                        <BacktestHistory
+                          reports={reportList.data ?? []}
+                          navigate={navigate}
+                          ui={ui}
+                          language={language}
+                        />
+                        <ExperimentTable reports={reportList.data ?? []} ui={ui} />
+                      </>
                     ))}
                   {location.page === 'data' && <DataCoveragePanel ui={ui} />}
                   {location.page === 'jobs' &&
@@ -321,29 +274,9 @@ export default function App() {
                 </>
               )}
             </div>
-            <div className={layout.secondaryColumn}>
-              {sections.map((section) => (
-                <InfoPanel key={section.title} section={section} />
-              ))}
-            </div>
           </section>
         </main>
       </div>
     </ErrorBoundary>
-  );
-}
-
-function InfoPanel({ section }: { section: { title: string; items: string[] } }) {
-  return (
-    <section className={infoPanelStyles.infoPanel}>
-      <h3>{section.title}</h3>
-      <div className={infoPanelStyles.chipRow}>
-        {section.items.map((item) => (
-          <span className={infoPanelStyles.chip} key={item}>
-            {item}
-          </span>
-        ))}
-      </div>
-    </section>
   );
 }

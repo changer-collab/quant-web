@@ -335,7 +335,7 @@ export interface JobItem {
   name: string;
   kind: string;
   state: string;
-  progress: number;
+  progress?: number;
 }
 
 export interface ResearchJob extends JobItem {
@@ -469,6 +469,24 @@ export interface UiCopy {
   };
   /** 空状态占位文案 */
   emptyStrategies: string;
+  release: Record<
+    | 'running'
+    | 'coverage'
+    | 'noInstruments'
+    | 'source'
+    | 'symbol'
+    | 'start'
+    | 'end'
+    | 'query'
+    | 'expected'
+    | 'actual'
+    | 'noComparison'
+    | 'incomplete'
+    | 'different'
+    | 'runDisabled'
+    | 'totalReturn',
+    string
+  >;
   navigation: {
     loading: string;
     loadError: string;

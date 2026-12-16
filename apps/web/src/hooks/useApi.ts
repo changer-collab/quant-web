@@ -37,5 +37,9 @@ export function useApi<T>(fetcher: () => Promise<T>, autoLoad = true) {
     }
   }, [autoLoad, load]);
 
-  return { ...state, reload: load };
+  return {
+    ...state,
+    loading: state.loading || (autoLoad && state.data === null && state.error === null),
+    reload: load,
+  };
 }

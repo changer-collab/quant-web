@@ -27,7 +27,7 @@ interface FullReportProps {
   ui: ReportUiCopy;
   language?: LanguageCode;
   /** 所有历史回测报告（用于切换） */
-  allReports?: BacktestReportFull[];
+  allReports?: Pick<BacktestReportFull, 'id' | 'strategyName' | 'generatedAt'>[];
   /** 切换报告回调 */
   onSwitchReport?: (reportId: string) => void;
 }

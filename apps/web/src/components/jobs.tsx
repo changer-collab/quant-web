@@ -44,12 +44,19 @@ export function JobList({
               ))}
             </div>
           ) : null}
-          <div className={jobs.progress} aria-label={`${job.progress}%`}>
-            <i
-              className={jobs.progressBar}
-              style={{ width: `${job.progress}%`, transition: 'width 0.3s ease' }}
-            />
-          </div>
+          {job.state.toLowerCase() === 'running' &&
+            (job.progress === undefined ? (
+              <span>{ui?.release.running ?? job.state}</span>
+            ) : (
+              <>
+                <progress
+                  value={job.progress}
+                  max={100}
+                  aria-label={ui?.release.running ?? job.state}
+                />
+                <span>{job.progress}%</span>
+              </>
+            ))}
           {ui && onViewReport && reportJobIdSet.has(job.id) && (
             <button
               className={buttons.secondaryAction}
