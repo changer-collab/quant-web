@@ -255,7 +255,19 @@ it('租约失效后重试复用输入，完成写入唯一报告，重连读取�
   );
   expect((await broken.complete()).json().status).toBe('failed');
   db.exec('DROP TRIGGER bad_report');
-  const last = await retry('c');
+  const interrupted = await retry('c');
+  const events: string[] = [];
+  const unsubscribe = app.taskService.subscribe(interrupted.id, (event) => events.push(event.type));
+  db.exec(`CREATE TRIGGER bad_completion BEFORE UPDATE OF status ON tasks
+    WHEN NEW.status='completed' AND EXISTS(SELECT 1 FROM backtest_reports WHERE task_id=NEW.id)
+    BEGIN SELECT RAISE(ABORT,'completion interrupted'); END`);
+  expect((await interrupted.complete()).json().status).toBe('failed');
+  unsubscribe();
+  db.exec('DROP TRIGGER bad_completion');
+  expect(events).toEqual(['error']);
+  expect(db.prepare('SELECT id FROM backtest_reports WHERE run_id=?').get(runId)).toBeUndefined();
+  expect((await app.inject(detail)).json()).toMatchObject({ status: 'failed', retryable: true });
+  const last = await retry('d');
   const fail = vi
     .spyOn(app.researchService, 'ingestEvent')
     .mockRejectedValueOnce(new Error('offline'));
@@ -274,7 +286,7 @@ it('租约失效后重试复用输入，完成写入唯一报告，重连读取�
   expect((await app.researchService.getSessionDetail(session.id))?.events).toMatchObject([
     { payload: { runId, taskId: last.id, reportId: done.resultId, metrics: { totalReturn: 0 } } },
   ]);
-  expect((await app.inject(detail)).json().attempts).toHaveLength(3);
+  expect((await app.inject(detail)).json().attempts).toHaveLength(4);
   expect((await app.inject('/api/tasks/' + last.id)).json().runId).toBe(runId);
   expect((await app.inject('/api/tasks/' + last.id + '/stream')).body).toContain(done.resultId);
 });
