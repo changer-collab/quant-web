@@ -176,9 +176,13 @@ async function scanGit(): Promise<void> {
     api: {
       getCursor: getResearchCursor,
       saveCursor: async (source, lastValue) => {
-        await apiPost(`/api/internal/research/collectors/${encodeURIComponent(source)}`, {
-          lastValue,
+        const path = `/api/internal/research/collectors/${encodeURIComponent(source)}`;
+        const response = await apiFetch(path, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ lastValue }),
         });
+        if (!response.ok) throw new ApiError('PUT', path, response.status);
       },
       ingestEvent: async (event) => {
         await apiPost('/api/internal/research/events', event);
