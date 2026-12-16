@@ -150,7 +150,15 @@ function camelToSnakeMeta(camel: Record<string, unknown>): PythonStrategyMeta {
 
 export function resolveStrategyCapability(meta: PythonStrategyMeta): StrategyCapability {
   const declaration = meta.capability;
-  if (!declaration) {
+  if (
+    !declaration ||
+    !['standalone', 'selector', 'timing', 'position'].includes(declaration.role) ||
+    typeof declaration.canBacktest !== 'boolean' ||
+    !Array.isArray(declaration.markets) ||
+    !declaration.markets.every((market) => market === 'CN_A') ||
+    !Array.isArray(declaration.timeframes) ||
+    !declaration.timeframes.every((timeframe) => timeframe === '1d')
+  ) {
     return {
       role: 'standalone',
       canBacktest: false,
@@ -176,7 +184,9 @@ export function resolveStrategyCapability(meta: PythonStrategyMeta): StrategyCap
     timeframes: canBacktest ? ['1d'] : declaration.timeframes,
     unavailableReason: canBacktest
       ? undefined
-      : declaration.role === 'standalone' ? 'NOT_RELEASED' : 'COMPONENT_ONLY',
+      : declaration.role === 'standalone'
+        ? 'NOT_RELEASED'
+        : 'COMPONENT_ONLY',
   };
 }
 
