@@ -9,6 +9,7 @@ function rowToSummary(row: ReportRow): BacktestReportSummary {
   return {
     id: row.id,
     taskId: row.taskId,
+    runId: row.runId ?? undefined,
     strategyName: row.strategyName,
     symbol: row.symbol,
     timeframe: row.timeframe,

@@ -62,6 +62,7 @@ export class SqliteTaskRepository {
   private mapRow(row: typeof tasks.$inferSelect): TaskView {
     return {
       id: row.id,
+      runId: row.runId ?? undefined,
       type: row.type as TaskType,
       status: row.status as TaskStatus,
       payload: JSON.parse(row.payload),

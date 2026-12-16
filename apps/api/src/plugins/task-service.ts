@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 
 /** 任务记录（API 视图） */
 export interface TaskView {
+  runId?: string;
   id: string;
   type: TaskType;
   status: TaskStatus;

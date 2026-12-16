@@ -24,6 +24,32 @@ export class RunRepository {
     return getApiDb().$client;
   }
 
+  attempts(runId: string) {
+    return this.db
+      .prepare('SELECT id taskId,status FROM tasks WHERE run_id=? ORDER BY submitted_at,rowid')
+      .all(runId);
+  }
+
+  missingEvents() {
+    return this.db
+      .prepare(
+        `SELECT b.strategy_name strategyId,b.run_id runId,b.task_id taskId,
+      b.id reportId,t.completed_at occurredAt,json_extract(b.report_data,'$.metrics') metrics
+      FROM backtest_reports b JOIN tasks t ON t.id=b.task_id AND t.run_id=b.run_id
+      WHERE t.status='completed' AND NOT EXISTS (
+        SELECT 1 FROM research_events e WHERE e.dedupe_key='backtest_completed:'||b.task_id
+      )`
+      )
+      .all() as {
+      strategyId: string;
+      runId: string;
+      taskId: string;
+      reportId: string;
+      occurredAt: number;
+      metrics: string;
+    }[];
+  }
+
   expire() {
     const now = this.clock();
     return this.db

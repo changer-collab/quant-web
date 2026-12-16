@@ -161,6 +161,21 @@ export async function taskRoutes(app: FastifyInstance) {
 
 async function durableRoutes(app: FastifyInstance, tasks: SqliteTaskService) {
   const runs = new RunRepository();
+  async function replayEvents() {
+    try {
+      for (const { occurredAt, metrics, ...ids } of runs.missingEvents()) {
+        await app.researchService.ingestEvent({
+          eventType: 'backtest_completed',
+          dedupeKey: 'backtest_completed:' + ids.taskId,
+          occurredAt,
+          payload: { ...ids, metrics: JSON.parse(metrics) },
+        });
+      }
+    } catch {
+      console.warn('[api] 研究事件补录失败，下次轮询重试');
+    }
+  }
+  await replayEvents();
   const reports = new BacktestResultProcessor(app.reportRepository ?? new ReportRepository());
   type Route = { Params: { id: string } };
   const lease = (req: { headers: Record<string, unknown> }) => req.headers['x-quant-task-lease'];
@@ -172,7 +187,10 @@ async function durableRoutes(app: FastifyInstance, tasks: SqliteTaskService) {
         error: { code: 'LEASE_EXPIRED', message: 'LEASE_EXPIRED' },
       });
   });
-  app.get('/pending', async () => tasks.list({ status: TaskStatus.Pending }));
+  app.get('/pending', async () => {
+    await replayEvents();
+    return tasks.list({ status: TaskStatus.Pending });
+  });
   app.post<Route>('/:id/claim', async (req) => {
     const taskId = req.params.id;
     const claimed = runs.claim(taskId);
@@ -243,6 +261,7 @@ async function durableRoutes(app: FastifyInstance, tasks: SqliteTaskService) {
       resultId: data.resultId,
       resultType: data.resultType,
     });
+    await replayEvents();
     return { ...data, ok: true, status: 'completed' };
   });
 }

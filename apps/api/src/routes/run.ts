@@ -18,7 +18,7 @@ export async function runRoutes(app: FastifyInstance) {
   app.get<{ Params: { runId: string } }>('/:runId', async (req, reply) => {
     const row = runs.list({ runId: req.params.runId })[0];
     if (!row) return reply.code(404).send({ code: 'RUN_NOT_FOUND' });
-    return { ...row, runInput: runs.getInput(row.runInputId) };
+    return { ...row, attempts: runs.attempts(row.runId), runInput: runs.getInput(row.runInputId) };
   });
   app.post<{ Body: { idempotencyKey: string; runInputId: string } }>('/', async (req, reply) => {
     if (Object.keys(req.body ?? {}).some((k) => !['idempotencyKey', 'runInputId'].includes(k)))

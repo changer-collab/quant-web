@@ -283,6 +283,7 @@ export interface BacktestReportFull {
 }
 
 export interface BacktestReportSummary {
+  runId?: string;
   id: string;
   taskId: string;
   strategyName: string;

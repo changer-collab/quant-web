@@ -256,12 +256,25 @@ it('租约失效后重试复用输入，完成写入唯一报告，重连读取�
   expect((await broken.complete()).json().status).toBe('failed');
   db.exec('DROP TRIGGER bad_report');
   const last = await retry('c');
+  const fail = vi
+    .spyOn(app.researchService, 'ingestEvent')
+    .mockRejectedValueOnce(new Error('offline'));
   const done = (await last.complete()).json();
   expect(done).toMatchObject({ status: 'completed', resultType: 'backtest' });
   expect((await last.complete()).json()).toEqual(done);
   expect((await app.inject('/api/reports/' + done.resultId)).json()).toMatchObject({
+    runId,
     annualizedReturn: null,
     totalReturn: 0,
   });
+  expect(fail).toHaveBeenCalledTimes(1);
+  await app.inject('/api/internal/tasks/pending');
+  await app.inject('/api/internal/tasks/pending');
+  const [session] = await app.researchService.listSessions();
+  expect((await app.researchService.getSessionDetail(session.id))?.events).toMatchObject([
+    { payload: { runId, taskId: last.id, reportId: done.resultId, metrics: { totalReturn: 0 } } },
+  ]);
+  expect((await app.inject(detail)).json().attempts).toHaveLength(3);
+  expect((await app.inject('/api/tasks/' + last.id)).json().runId).toBe(runId);
   expect((await app.inject('/api/tasks/' + last.id + '/stream')).body).toContain(done.resultId);
 });

@@ -24,6 +24,15 @@ describe('研究沉淀路由', () => {
       taskService: new InMemoryTaskService(),
     });
 
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/research/sessions/manual-inspiration',
+          payload: { strategy: 'not_registered', content: 'test' },
+        })
+      ).statusCode
+    ).toBe(422);
     const response = await app.inject({
       method: 'POST',
       url: '/api/research/sessions/manual-inspiration',
