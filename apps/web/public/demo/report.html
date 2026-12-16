@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="查看 QuantForge 双均线离线样例的参数、净值和成交明细。" />
+    <title>双均线样例报告 · QuantForge</title>
+    <link rel="stylesheet" href="/demo/demo.css" />
+  </head>
+  <body>
+    <header class="site-header shell">
+      <a class="brand" href="/demo/">Quant<span>Forge</span></a>
+      <a class="workspace-link" href="/">登录工作台 <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <main class="shell report">
+      <a class="back-link" href="/demo/"><span aria-hidden="true">←</span> 返回公开演示</a>
+      <div class="report-title">
+        <p class="eyebrow">只读样例 · 合成日线</p>
+        <h1>双均线回测</h1>
+        <p class="intro">2026-12-07 至 2026-12-11 · 5 个回放日 · QuantForge 引擎 0.1.0</p>
+      </div>
+
+      <dl class="metrics" aria-label="回测指标">
+        <div>
+          <dt>期末净值</dt>
+          <dd>¥1,179.51</dd>
+        </div>
+        <div>
+          <dt>累计收益</dt>
+          <dd class="negative">−1.71%</dd>
+        </div>
+        <div>
+          <dt>最大回撤</dt>
+          <dd>2.08%</dd>
+        </div>
+        <div>
+          <dt>交易费用</dt>
+          <dd>¥10.49</dd>
+        </div>
+      </dl>
+
+      <div class="report-grid">
+        <section class="panel" aria-labelledby="equity-title">
+          <h2 id="equity-title">净值走势</h2>
+          <div
+            class="chart-body report-chart"
+            role="img"
+            aria-label="样例净值从 1,200 元降到 1,175 元，最后回升到 1,179.51 元。基准为 1,200 元。"
+          >
+            <div class="chart-scales" aria-hidden="true">
+              <span>1,200</span>
+              <span>1,190</span>
+              <span>1,180</span>
+              <span>1,170</span>
+            </div>
+            <div class="chart-plot" aria-hidden="true">
+              <div class="chart-baseline"></div>
+              <div class="chart-area"></div>
+              <div class="chart-line"></div>
+            </div>
+            <div class="chart-dates" aria-hidden="true"><span>12-07</span><span>12-11</span></div>
+          </div>
+          <div class="legend">
+            <span class="legend-strategy">策略净值</span>
+            <span class="legend-benchmark">样例基准</span>
+          </div>
+          <details class="equity-details">
+            <summary>逐日净值</summary>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">日期</th>
+                  <th scope="col">策略（元）</th>
+                  <th scope="col">基准（元）</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">12-07</th>
+                  <td>1,200.00</td>
+                  <td>1,200.00</td>
+                </tr>
+                <tr>
+                  <th scope="row">12-08</th>
+                  <td>1,200.00</td>
+                  <td>1,200.00</td>
+                </tr>
+                <tr>
+                  <th scope="row">12-09</th>
+                  <td>1,185.00</td>
+                  <td>1,200.00</td>
+                </tr>
+                <tr>
+                  <th scope="row">12-10</th>
+                  <td>1,175.00</td>
+                  <td>1,200.00</td>
+                </tr>
+                <tr>
+                  <th scope="row">12-11</th>
+                  <td>1,179.51</td>
+                  <td>1,200.00</td>
+                </tr>
+              </tbody>
+            </table>
+          </details>
+        </section>
+
+        <section class="panel" aria-labelledby="parameters-title">
+          <h2 id="parameters-title">回测配置</h2>
+          <dl class="parameters">
+            <div>
+              <dt>合成标的</dt>
+              <dd>DEMO</dd>
+            </div>
+            <div>
+              <dt>合成基准</dt>
+              <dd>DEMO-BENCHMARK</dd>
+            </div>
+            <div>
+              <dt>短线 / 长线</dt>
+              <dd>2 日 / 3 日</dd>
+            </div>
+            <div>
+              <dt>预热区间</dt>
+              <dd>12-01 至 12-04</dd>
+            </div>
+            <div>
+              <dt>初始资金</dt>
+              <dd>¥1,200.00</dd>
+            </div>
+            <div>
+              <dt>佣金</dt>
+              <dd>0.025% · 最低 ¥5</dd>
+            </div>
+            <div>
+              <dt>卖出印花税</dt>
+              <dd>0.05%</dd>
+            </div>
+            <div>
+              <dt>滑点</dt>
+              <dd>0%</dd>
+            </div>
+            <div>
+              <dt>成交量参与率</dt>
+              <dd>10%</dd>
+            </div>
+          </dl>
+          <p class="note">行情来自 QuantForge 的离线测试样例，标的和基准均为虚构。</p>
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="trades-title">
+        <div class="section-heading">
+          <h2 id="trades-title">成交明细</h2>
+          <p>2 笔成交 · 1 次完整买卖</p>
+        </div>
+        <table class="data-table trade-table">
+          <thead>
+            <tr>
+              <th scope="col">成交日</th>
+              <th scope="col">方向</th>
+              <th scope="col">股数</th>
+              <th scope="col">成交价（元）</th>
+              <th scope="col">费用（元）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><time datetime="2026-12-09">12-09</time></th>
+              <td>买入</td>
+              <td>100</td>
+              <td>9.90</td>
+              <td>5.00</td>
+            </tr>
+            <tr>
+              <th scope="row"><time datetime="2026-12-11">12-11</time></th>
+              <td>卖出</td>
+              <td>100</td>
+              <td>9.80</td>
+              <td>5.49</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+  </body>
+</html>
