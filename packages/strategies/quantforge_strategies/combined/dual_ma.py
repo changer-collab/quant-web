@@ -19,7 +19,6 @@ class DualMAStrategy(Strategy):
         self._short_period = short_period
         self._long_period = long_period
         self._prices: deque[float] = deque(maxlen=long_period + 1)
-        self._bought = False
 
     @property
     def meta(self) -> StrategyMeta:
@@ -47,10 +46,12 @@ class DualMAStrategy(Strategy):
 
     def init(self, context) -> None:
         self._prices.clear()
-        self._bought = False
+
+    def warmup_bar(self, bar: Bar) -> None:
+        self._prices.append(bar.close)
 
     def on_bar(self, bar: Bar, context) -> None:
-        self._prices.append(bar.close)
+        self.warmup_bar(bar)
 
         if len(self._prices) < self._long_period:
             return
@@ -67,7 +68,8 @@ class DualMAStrategy(Strategy):
         golden_cross = crossover(short_ma_series, long_ma_series)[-1]
         death_cross = crossunder(short_ma_series, long_ma_series)[-1]
 
-        if golden_cross and not self._bought:
+        pos = context.get_position(bar.symbol)
+        if golden_cross and (pos is None or pos.quantity == 0):
             # 金叉买入
             account = context.get_account()
             qty = int(account.cash / bar.close / 100) * 100
@@ -77,17 +79,13 @@ class DualMAStrategy(Strategy):
                     type=OrderType.Market, quantity=qty,
                     reason=f"金叉：短均线{short_ma:.2f}上穿长均线{long_ma:.2f}",
                 ))
-                self._bought = True
-        elif death_cross and self._bought:
+        elif death_cross and pos and pos.quantity > 0:
             # 死叉卖出
-            pos = context.get_position(bar.symbol)
-            if pos and pos.quantity > 0:
-                context.submit_order(OrderRequest(
-                    symbol=bar.symbol, side=OrderSide.Sell,
-                    type=OrderType.Market, quantity=int(pos.quantity),
-                    reason=f"死叉：短均线{short_ma:.2f}下穿长均线{long_ma:.2f}",
-                ))
-                self._bought = False
+            context.submit_order(OrderRequest(
+                symbol=bar.symbol, side=OrderSide.Sell,
+                type=OrderType.Market, quantity=int(pos.quantity),
+                reason=f"死叉：短均线{short_ma:.2f}下穿长均线{long_ma:.2f}",
+            ))
 
     def finish(self) -> StrategyResult:
         return StrategyResult(meta=self.meta)
