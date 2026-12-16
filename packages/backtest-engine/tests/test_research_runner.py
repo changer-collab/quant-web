@@ -103,3 +103,15 @@ def test_sell_cannot_overdraw_cash():
     assert len(result.trades) == 1
     assert result.equity_curve[-1]["cash"] == 0
     assert s.positions == [100, 100]
+
+
+def test_last_day_fill_is_valued_at_close():
+    strategy = ScriptedStrategy({1: ["buy"]})
+    result = run(strategy, [day(0), day(1), day(2, opening=10, close=12)])
+
+    assert [(t["date"], t["price"], t["quantity"]) for t in result.trades] == [
+        ("2", D("10"), 100)]
+    assert result.equity_curve[-1] == {
+        "date": "2", "cash": D("1999.50"), "positionValue": D("1200.00"),
+        "equity": D("3199.50"),
+    }
