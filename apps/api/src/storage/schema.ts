@@ -141,3 +141,7 @@ export const tasks = sqliteTable('tasks', {
   leaseToken: text('lease_token'),
   leaseUntil: integer('lease_until'),
 });
+export const runInputs = sqliteTable('run_inputs', {
+  id: text('id').primaryKey(),
+  input: text('input_json', { mode: 'json' }).$type<import('../types.js').RunInput>().notNull(),
+});

@@ -122,3 +122,5 @@ export {
   QueryError,
   CloseError,
 } from './errors.js';
+
+export {ResearchSnapshotStore,type ResearchSnapshot} from './research-snapshot-store.js';

@@ -71,6 +71,9 @@ export async function taskRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: validationError });
     }
 
+    if (type === TaskType.Diagnostics && payload.strategy === 'dual_ma') {
+      return reply.code(422).send({ code: 'STRATEGY_UNAVAILABLE', message: '双均线尚未开放诊断' });
+    }
     const task = await app.taskService.submit(type, payload);
     return reply.code(202).send({ id: task.id, status: task.status });
   });

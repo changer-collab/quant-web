@@ -1,3 +1,4 @@
+import { runRoutes } from './routes/run.js';
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import type { DataCenter } from '@quant/data-center';
@@ -46,6 +47,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   );
 
   // 注册路由
+  await app.register(runRoutes, { prefix: '/api/runs' });
   await app.register(strategyRoutes, { prefix: '/api/strategies' });
   await app.register(taskRoutes, { prefix: '/api/tasks' });
   await app.register(internalTaskRoutes, { prefix: '/api/internal/tasks' });

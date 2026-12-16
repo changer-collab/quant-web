@@ -530,3 +530,27 @@ export interface DiagnosticResultWire {
   expiresAt: number;
   engineVersion: string;
 }
+
+export type RunInput = {
+  strategyId: string;
+  strategyVersion: string;
+  configHash: string;
+  params: Record<string, string | number | boolean>;
+  symbol: string;
+  exchange: 'SSE' | 'SZSE' | 'BSE';
+  timeframe: '1d';
+  startDate: string;
+  endDate: string;
+  warmupStartDate: string;
+  initialCash: number;
+  commissionRate: number;
+  minCommission: number;
+  stampTaxRate: number;
+  slippageRate: number;
+  participationRate: number;
+  executionRulesVersion: 'cn-equity-daily-v1';
+  benchmark: string;
+  dataSource: 'aistock';
+  adjustment: 'raw';
+  snapshotId: string;
+};

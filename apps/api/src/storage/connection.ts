@@ -71,6 +71,7 @@ function migrate(sqlite: Database.Database) {
       error TEXT,progress INTEGER,lines TEXT,run_id TEXT,lease_token TEXT,lease_until INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status,submitted_at);
+    CREATE TABLE IF NOT EXISTS run_inputs (id TEXT PRIMARY KEY, input_json TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS backtest_reports (
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL,

@@ -167,7 +167,7 @@ function extractPeriodParams(params: Record<string, unknown>): number[] {
 // ─── 技术指标函数 ──────────────────────────────────────────────────────────
 
 /** 简单移动平均 */
-function computeSMA(data: number[], period: number): number[] {
+export function computeSMA(data: number[], period: number): number[] {
   const result = new Array(data.length).fill(NaN);
   for (let i = period - 1; i < data.length; i++) {
     let sum = 0;
