@@ -4,7 +4,9 @@
 }
 
 # The public HTTPS proxy forwards to this loopback listener.
-http://127.0.0.1:{$QF_PREVIEW_PORT:10988} {
+:{$QF_PREVIEW_PORT:10988} {
+	bind 127.0.0.1
+
 	@internal path /api/internal /api/internal/*
 	@api path /api /api/*
 	@demo {

@@ -107,7 +107,7 @@ test('预览代理鉴权、转发 API 与提供静态页面', { timeout: 15000 }
   await once(proxy, 'spawn');
 
   function request(path, { authenticated = false, body, method = 'GET' } = {}) {
-    const headers = {};
+    const headers = { Host: 'quantforge.yaozhineng.com' };
     if (authenticated) headers.Authorization = authorization;
     if (body) headers['Content-Type'] = 'application/json';
     return fetch(`http://${localhost}:${proxyPort}${path}`, {
