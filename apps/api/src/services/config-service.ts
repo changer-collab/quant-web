@@ -155,7 +155,9 @@ export class StrategyConfigService {
       strategyVersion,
       category: category ?? 'non_factor',
       subcategory: meta?.subcategory ?? undefined,
-      params: resolveParams(strategy, {}, meta?.params ?? []),
+      params: Object.fromEntries(
+        (meta?.params ?? []).map(({ key, default: value }) => [key, value])
+      ),
       updatedAt: Date.now(),
     };
     return { ...snapshot, hash: configHash(snapshot) };
@@ -180,7 +182,7 @@ export class StrategyConfigService {
         persisted: true,
         configSnapshot: {
           ...existing,
-          strategyVersion,
+          strategyVersion: existing.strategyVersion ?? strategyVersion,
         },
       };
     }
@@ -195,14 +197,15 @@ export class StrategyConfigService {
    * 保存配置（含乐观锁）
    *
    * - expectedHash 提供且与 DB 当前 hash 不匹配 → 抛 ConfigHashConflictError
-   * - 仅首存可以省略 expectedHash
+   * - 旧协议可显式启用无条件保存
    * - 保存成功 → 返回保存后的 ConfigSnapshot
    */
   async save(
     snapshot: ConfigSnapshot,
     expectedHash?: string,
-    meta?: PythonStrategyMeta
-  ): Promise<ConfigSnapshot> {
+    meta?: PythonStrategyMeta,
+    legacy = false
+  ): Promise<ConfigSnapshot & { unchanged?: true }> {
     if (!snapshot.strategy) throw new Error('strategy is required');
     assertCanonicalCategory(snapshot.category);
     const normalized: ConfigSnapshot = {
@@ -218,9 +221,17 @@ export class StrategyConfigService {
     };
     normalized.hash = configHash(normalized);
 
+    if (legacy && expectedHash === undefined) {
+      await this.repo.save(normalized);
+      return normalized;
+    }
+
     const current = await this.repo.get(snapshot.strategy);
     if (current && expectedHash !== (current.hash ?? '')) {
       throw new ConfigHashConflictError(expectedHash ?? '', current.hash ?? '', current);
+    }
+    if (current && current.hash === normalized.hash) {
+      return { ...current, unchanged: true };
     }
     if ((await this.repo.save(normalized, current ? (current.hash ?? '') : null)) === false) {
       const latest = (await this.repo.get(snapshot.strategy))!;
@@ -243,7 +254,7 @@ export class StrategyConfigService {
     configJson: Record<string, unknown>,
     hash: string
   ): Promise<void> {
-    await this.save({ strategy, params: configJson, hash });
+    await this.save({ strategy, params: configJson, hash }, undefined, undefined, true);
   }
 }
 

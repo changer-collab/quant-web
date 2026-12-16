@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 /**
  * Config Routes — 策略配置 CRUD 端点测试
  *
@@ -470,7 +471,7 @@ describe('配置保存与并发', () => {
   it('使用目录参数校验并按当前哈希更新 SQLite', async () => {
     const db = await initApiDb(':memory:');
     const history = new SqliteConfigHistoryRepo(db);
-    const repo = new SqliteConfigRepo(db, history);
+    const repo = new SqliteConfigRepo(db);
     vi.spyOn(strategySyncService, 'syncFromPython').mockResolvedValue([
       {
         ...MOCK_STRATEGY_META,
@@ -515,7 +516,31 @@ describe('配置保存与并发', () => {
       const winner = competing.find((response) => response.statusCode === 201)!;
       const conflict = competing.find((response) => response.statusCode === 409)!;
       expect(conflict.json().currentHash).toBe(winner.json().configSnapshot.hash);
-      expect(await history.list('dual_ma')).toHaveLength(4);
+      expect(await history.list('dual_ma')).toHaveLength(3);
+      const winningSnapshot = winner.json().configSnapshot;
+      const unchanged = await Promise.all([
+        put({ params: winningSnapshot.params, expectedHash: winningSnapshot.hash }),
+        put({ params: winningSnapshot.params, expectedHash: winningSnapshot.hash }),
+      ]);
+      expect(unchanged.map((response) => response.statusCode)).toEqual([200, 200]);
+      expect(await history.list('dual_ma')).toHaveLength(3);
+      const firstLegacy = await put({ config: { short_period: 3 }, hash: 'client' });
+      const secondLegacy = await put({ config: { short_period: 4 }, hash: 'client' });
+      expect(firstLegacy.statusCode).toBe(201);
+      expect(secondLegacy.statusCode).toBe(201);
+      expect(secondLegacy.json().configSnapshot.hash).toMatch(/^[a-f0-9]{64}$/);
+      expect(await repo.get('dual_ma')).toMatchObject({ strategyVersion: '0.1.0' });
+
+      db.run(
+        sql.raw(
+          "CREATE TRIGGER fail_history BEFORE INSERT ON config_history BEGIN SELECT RAISE(ABORT, 'history failure'); END"
+        )
+      );
+      const failing = await put({ config: { short_period: 5 } });
+      expect(failing.statusCode).toBe(500);
+      expect(await repo.get('dual_ma')).toMatchObject({
+        hash: secondLegacy.json().configSnapshot.hash,
+      });
     } finally {
       await app.close();
       closeApiDb(false);

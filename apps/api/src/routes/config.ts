@@ -77,8 +77,13 @@ export async function configRoutes(app: FastifyInstance) {
     }
 
     try {
-      const savedSnapshot = await app.configService.save(snapshot, expectedHash, meta);
-      return reply.code(201).send({ saved: true, configSnapshot: savedSnapshot });
+      const { unchanged, ...savedSnapshot } = await app.configService.save(
+        snapshot,
+        expectedHash,
+        meta,
+        'config' in body
+      );
+      return reply.code(unchanged ? 200 : 201).send({ saved: true, configSnapshot: savedSnapshot });
     } catch (err) {
       if (err instanceof ConfigHashConflictError) {
         return reply.code(409).send({

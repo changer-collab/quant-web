@@ -10,23 +10,24 @@ import type { IConfigRepo, IConfigHistoryRepo } from './interfaces.js';
 import type { ConfigSnapshot } from '../types.js';
 import { strategyConfigs, configHistory } from '../storage/schema.js';
 
+function historyValues(snapshot: ConfigSnapshot) {
+  return {
+    strategy: snapshot.strategy,
+    configJson: JSON.stringify(snapshot.params),
+    hash: snapshot.hash ?? '',
+    createdAt: Date.now(),
+    strategyVersion: snapshot.strategyVersion ?? null,
+    category: snapshot.category ?? null,
+    subcategory: snapshot.subcategory ?? null,
+    schemaVersion: snapshot.schemaVersion ?? null,
+  };
+}
+
 export class SqliteConfigHistoryRepo implements IConfigHistoryRepo {
   constructor(private db: ApiDb) {}
 
   async append(snapshot: ConfigSnapshot): Promise<void> {
-    await this.db
-      .insert(configHistory)
-      .values({
-        strategy: snapshot.strategy,
-        configJson: JSON.stringify(snapshot.params),
-        hash: snapshot.hash ?? '',
-        createdAt: Date.now(),
-        strategyVersion: snapshot.strategyVersion ?? null,
-        category: snapshot.category ?? null,
-        subcategory: snapshot.subcategory ?? null,
-        schemaVersion: snapshot.schemaVersion ?? null,
-      })
-      .run();
+    this.db.insert(configHistory).values(historyValues(snapshot)).run();
   }
 
   async list(
@@ -68,10 +69,7 @@ export class SqliteConfigHistoryRepo implements IConfigHistoryRepo {
 }
 
 export class SqliteConfigRepo implements IConfigRepo {
-  constructor(
-    private db: ApiDb,
-    private historyRepo: IConfigHistoryRepo
-  ) {}
+  constructor(private db: ApiDb) {}
 
   async get(strategy: string): Promise<ConfigSnapshot | null> {
     const rows = await this.db
@@ -83,6 +81,7 @@ export class SqliteConfigRepo implements IConfigRepo {
     const row = rows[0];
     return {
       strategy: row.strategy,
+      strategyVersion: row.strategyVersion ?? undefined,
       schemaVersion: row.schemaVersion ?? 1,
       category: (row.category ?? 'non_factor') as ConfigSnapshot['category'],
       subcategory: row.subcategory ?? undefined,
@@ -94,6 +93,7 @@ export class SqliteConfigRepo implements IConfigRepo {
 
   async save(snapshot: ConfigSnapshot, currentHash?: string | null): Promise<boolean> {
     const values = {
+      strategyVersion: snapshot.strategyVersion ?? null,
       configJson: JSON.stringify(snapshot.params ?? {}),
       hash: snapshot.hash ?? '',
       updatedAt: snapshot.updatedAt ?? Date.now(),
@@ -101,28 +101,28 @@ export class SqliteConfigRepo implements IConfigRepo {
       subcategory: snapshot.subcategory ?? null,
       schemaVersion: snapshot.schemaVersion ?? 1,
     };
-    const insert = this.db
-      .insert(strategyConfigs)
-      .values({ strategy: snapshot.strategy, ...values });
-    const rows = (
-      currentHash === null
-        ? insert.onConflictDoNothing({ target: strategyConfigs.strategy })
-        : insert.onConflictDoUpdate({
-            target: strategyConfigs.strategy,
-            set: values,
-            setWhere:
-              currentHash === undefined
-                ? undefined
-                : and(
-                    eq(strategyConfigs.strategy, snapshot.strategy),
-                    eq(strategyConfigs.hash, currentHash)
-                  ),
-          })
-    )
-      .returning({ strategy: strategyConfigs.strategy })
-      .all();
-    if (rows.length === 0) return false;
-    await this.historyRepo.append(snapshot);
-    return true;
+    return this.db.transaction((tx) => {
+      const insert = tx.insert(strategyConfigs).values({ strategy: snapshot.strategy, ...values });
+      const rows = (
+        currentHash === null
+          ? insert.onConflictDoNothing({ target: strategyConfigs.strategy })
+          : insert.onConflictDoUpdate({
+              target: strategyConfigs.strategy,
+              set: values,
+              setWhere:
+                currentHash === undefined
+                  ? undefined
+                  : and(
+                      eq(strategyConfigs.strategy, snapshot.strategy),
+                      eq(strategyConfigs.hash, currentHash)
+                    ),
+            })
+      )
+        .returning({ strategy: strategyConfigs.strategy })
+        .all();
+      if (rows.length === 0) return false;
+      tx.insert(configHistory).values(historyValues(snapshot)).run();
+      return true;
+    });
   }
 }

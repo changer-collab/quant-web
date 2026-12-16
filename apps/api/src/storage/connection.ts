@@ -132,6 +132,7 @@ export async function initApiDb(dbPath?: string): Promise<ApiDb> {
     CREATE INDEX IF NOT EXISTS idx_evals_created ON factor_evaluations(created_at);
 
     CREATE TABLE IF NOT EXISTS strategy_configs (
+      strategy_version TEXT,
       strategy TEXT PRIMARY KEY,
       config_json TEXT NOT NULL,
       hash TEXT NOT NULL,
@@ -203,6 +204,7 @@ export async function initApiDb(dbPath?: string): Promise<ApiDb> {
   // 迁移：为已有表安全添加新列（兼容旧 DB 文件，仅当列不存在时执行）
   const migrationColumns: Array<{ table: string; column: string; def: string }> = [
     // strategy_configs
+    { table: 'strategy_configs', column: 'strategy_version', def: 'strategy_version TEXT' },
     {
       table: 'strategy_configs',
       column: 'category',

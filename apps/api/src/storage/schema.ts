@@ -42,6 +42,7 @@ export const factorEvaluations = sqliteTable('factor_evaluations', {
 
 /** 策略配置表 */
 export const strategyConfigs = sqliteTable('strategy_configs', {
+  strategyVersion: text('strategy_version'),
   strategy: text('strategy').primaryKey(),
   configJson: text('config_json').notNull(),
   hash: text('hash').notNull(),

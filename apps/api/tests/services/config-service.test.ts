@@ -153,6 +153,25 @@ describe('StrategyConfigService', () => {
     });
   });
 
+  it('版本升级后仍展示已保存的版本', async () => {
+    await service.save({ strategy: 'dual_ma', strategyVersion: '1.0', params: {} });
+    const result = await service.getOrDefault('dual_ma', '2.0');
+    expect(result.configSnapshot.strategyVersion).toBe('1.0');
+  });
+
+  it('没有可选模型时仍能读取 AI 默认配置', async () => {
+    const result = await service.getOrDefault('ai_predictor', '1.0', 'non_factor', {
+      name: 'ai_predictor',
+      version: '1.0',
+      description: '',
+      modes: [],
+      kind: 'timing',
+      backtestable: false,
+      params: [{ key: 'model', type: 'select', default: '', label: '模型', options: [] }],
+    });
+    expect(result.configSnapshot.params).toEqual({ model: '' });
+  });
+
   // ── save ────────────────────────────────────────────────────────
 
   describe('save', () => {

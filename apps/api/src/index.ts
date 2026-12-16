@@ -3,7 +3,7 @@ import { createDataCenter } from '@quant/data-center/storage';
 import { SqliteTaskService } from './plugins/sqlite-task-service.js';
 import { initApiDb, closeApiDb } from './storage/connection.js';
 import { ReportRepository } from './storage/report-repo.js';
-import { SqliteConfigHistoryRepo, SqliteConfigRepo } from './repositories/sqlite-config-repo.js';
+import { SqliteConfigRepo } from './repositories/sqlite-config-repo.js';
 import { SqliteDiagnosticRepo } from './repositories/sqlite-diag-repo.js';
 import { StrategyConfigService } from './services/config-service.js';
 import { DiagnosticService } from './services/diagnostic-service.js';
@@ -36,8 +36,7 @@ const taskService = new SqliteTaskService(dataCenter.repos.tasks);
 await taskService.init();
 
 // ─── 注册 Repository 与 Service（三层架构） ──────────────────────────
-const configHistoryRepo = new SqliteConfigHistoryRepo(apiDb);
-const configRepo = new SqliteConfigRepo(apiDb, configHistoryRepo);
+const configRepo = new SqliteConfigRepo(apiDb);
 const diagRepo = new SqliteDiagnosticRepo(apiDb);
 
 const configService = new StrategyConfigService(configRepo);
