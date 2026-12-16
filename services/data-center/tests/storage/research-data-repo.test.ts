@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDataCenter } from '../../src/storage.js';
 import type { DataCenter, ResearchBatch, ResearchSession } from '../../src/index.js';
+import { createSqliteContext } from '../../src/storage/sqlite/connection.js';
+import { SqliteResearchDataRepository } from '../../src/storage/sqlite/research-data-repo.js';
 
 const symbol = '600000.SH';
 const benchmark = '000300.SH';
@@ -9,15 +11,28 @@ const timestamp = (date: string) => Date.parse(date + 'T00:00:00+08:00');
 
 function daily(date: string, status: ResearchSession['status'], close = 10): ResearchBatch {
   return {
-    source: 'aistock', exchange: 'SSE', date, nextWatermark: timestamp(date),
-    sessions: [{
-      symbol, date, status,
-      bar: status === 'trading'
-        ? { open: 10, high: 12, low: 9, close, volumeShares: 100, turnoverYuan: 1000 }
-        : null,
-      previousClose: 10, upperLimit: 12, lowerLimit: 9,
-      lotSize: 100, priceTick: 0.01, corporateAction: 'none', evidenceRef: 'source-row',
-    }],
+    source: 'aistock',
+    exchange: 'SSE',
+    date,
+    nextWatermark: timestamp(date),
+    sessions: [
+      {
+        symbol,
+        date,
+        status,
+        bar:
+          status === 'trading'
+            ? { open: 10, high: 12, low: 9, close, volumeShares: 100, turnoverYuan: 1000 }
+            : null,
+        previousClose: 10,
+        upperLimit: 12,
+        lowerLimit: 9,
+        lotSize: 100,
+        priceTick: 0.01,
+        corporateAction: 'none',
+        evidenceRef: 'source-row',
+      },
+    ],
     benchmarkBars: [{ benchmark, date, close: 100 }],
   };
 }
@@ -28,12 +43,16 @@ describe('研究行情存储', () => {
     dc = await createDataCenter({ dbPath: ':memory:' });
     for (const year of [2024, 2025]) {
       await dc.repos.calendars.save({
-        exchange: 'SSE', year, holidays: [],
-        tradingDays: dates.filter(date => date.startsWith(String(year))).map(timestamp),
+        exchange: 'SSE',
+        year,
+        holidays: [],
+        tradingDays: dates.filter((date) => date.startsWith(String(year))).map(timestamp),
       });
     }
   });
-  afterEach(async () => { await dc.close(); });
+  afterEach(async () => {
+    await dc.close();
+  });
 
   it('识别规范后缀，区分未知年份和已知交易日缺失，暖机计有效行情', () => {
     const repo = dc.repos.researchData;
@@ -45,12 +64,31 @@ describe('研究行情存储', () => {
     const range = repo.readResearchRange(query);
     expect(range.exchange).toBe('SSE');
     expect(range.knownYears).toEqual([2024, 2025]);
-    expect(range.sessions.map(row => [row.date, row.status])).toEqual(
-      dates.map((date, index) => [date, ['trading', 'suspended', 'trading', 'unknown', 'trading'][index]]),
+    expect(range.sessions.map((row) => [row.date, row.status])).toEqual(
+      dates.map((date, index) => [
+        date,
+        ['trading', 'suspended', 'trading', 'unknown', 'trading'][index],
+      ])
     );
-    expect(range.benchmarkBars.map(row => row.date)).toEqual([dates[0], dates[1], dates[2], dates[4]]);
-    expect(repo.readResearchRange({ ...query, endDate: dates[2], warmupBars: 0 }).sessions)
-      .toHaveLength(1);
+    expect(range.benchmarkBars.map((row) => row.date)).toEqual([
+      dates[0],
+      dates[1],
+      dates[2],
+      dates[4],
+    ]);
+    expect(
+      repo.readResearchRange({ ...query, endDate: dates[2], warmupBars: 0 }).sessions
+    ).toHaveLength(1);
+    expect(
+      repo
+        .readResearchRange({ ...query, startDate: dates[3], warmupBars: 2 })
+        .sessions.slice(0, 3)
+        .map(({ date, status }) => [date, status])
+    ).toEqual([
+      [dates[0], 'trading'],
+      [dates[1], 'suspended'],
+      [dates[2], 'trading'],
+    ]);
     expect(repo.readResearchRange({ ...query, symbol: '000001.SZ' }).exchange).toBe('SZSE');
     expect(repo.readResearchRange({ ...query, symbol: '920001.BJ' }).exchange).toBe('BSE');
     expect(() => repo.readResearchRange({ ...query, symbol: '600000' })).toThrow();
@@ -72,7 +110,30 @@ describe('研究行情存储', () => {
     expect(repo.readResearchRange(query).sessions[0]).toMatchObject({ bar: { close: 11 } });
     expect(repo.readResearchRange(query).benchmarkBars[0]).toEqual({ date: dates[0], close: 100 });
     expect((await watermark())?.lastTimestamp).toBe(timestamp(dates[4]));
-    expect(() => repo.commitResearchBatch({ ...daily(dates[0], 'trading'), exchange: 'SZSE' }))
-      .toThrow();
+    expect(() =>
+      repo.commitResearchBatch({ ...daily(dates[0], 'trading'), exchange: 'SZSE' })
+    ).toThrow();
+  });
+
+  it('水位写入失败时，回滚一个新交易日已写入的证券状态与基准', async () => {
+    const { raw } = await createSqliteContext(':memory:');
+    try {
+      const repo = new SqliteResearchDataRepository(raw);
+      repo.commitResearchBatch(daily(dates[0], 'trading'));
+      raw.exec(`CREATE TRIGGER reject_research_watermark BEFORE UPDATE ON watermarks
+        BEGIN SELECT RAISE(ABORT, 'watermark rejected'); END`);
+      expect(() => repo.commitResearchBatch(daily(dates[1], 'trading'))).toThrow(
+        'watermark rejected'
+      );
+      expect(raw.prepare('SELECT date FROM research_sessions').all()).toEqual([{ date: dates[0] }]);
+      expect(raw.prepare('SELECT date FROM research_benchmark_bars').all()).toEqual([
+        { date: dates[0] },
+      ]);
+      expect(raw.prepare('SELECT last_timestamp FROM watermarks').all()).toEqual([
+        { last_timestamp: timestamp(dates[0]) },
+      ]);
+    } finally {
+      raw.close();
+    }
   });
 });
