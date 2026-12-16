@@ -1,35 +1,6 @@
 import type { TaskService, TaskView, TaskEvent, TaskEventHandler } from './task-service.js';
-import type { TaskRepository } from '@quant/data-center';
+import type { SqliteTaskRepository as TaskRepository } from '../storage/task-repo.js';
 import { TaskStatus, TaskType } from '../types.js';
-
-/** 将 data-center 的 TaskDefinition 映射为 API 层的 TaskView */
-function mapToTaskView(raw: {
-  id: string;
-  type: string;
-  status: string;
-  payload: Record<string, unknown>;
-  submittedAt: number;
-  startedAt?: number;
-  completedAt?: number;
-  result?: Record<string, unknown>;
-  error?: string;
-  progress?: number;
-  lines?: string[];
-}): TaskView {
-  return {
-    id: raw.id,
-    type: raw.type as TaskType,
-    status: raw.status as TaskStatus,
-    payload: raw.payload,
-    submittedAt: raw.submittedAt,
-    startedAt: raw.startedAt,
-    completedAt: raw.completedAt,
-    result: raw.result,
-    error: raw.error,
-    progress: raw.progress,
-    lines: raw.lines,
-  };
-}
 
 export class SqliteTaskService implements TaskService {
   private readonly subscribers = new Map<string, Set<TaskEventHandler>>();
@@ -68,13 +39,11 @@ export class SqliteTaskService implements TaskService {
   }
 
   async get(taskId: string): Promise<TaskView | undefined> {
-    const raw = await this.repo.getById(taskId);
-    return raw ? mapToTaskView(raw) : undefined;
+    return this.repo.getById(taskId);
   }
 
   async list(filter?: { type?: TaskType; status?: TaskStatus }): Promise<TaskView[]> {
-    const rawList = await this.repo.list(filter);
-    return rawList.map(mapToTaskView);
+    return this.repo.list(filter);
   }
 
   subscribe(taskId: string, handler: TaskEventHandler): () => void {

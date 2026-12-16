@@ -2,6 +2,7 @@ import { buildApp } from './app.js';
 import { createDataCenter } from '@quant/data-center/storage';
 import { SqliteTaskService } from './plugins/sqlite-task-service.js';
 import { initApiDb, closeApiDb } from './storage/connection.js';
+import { SqliteTaskRepository } from './storage/task-repo.js';
 import { ReportRepository } from './storage/report-repo.js';
 import { SqliteConfigRepo } from './repositories/sqlite-config-repo.js';
 import { SqliteDiagnosticRepo } from './repositories/sqlite-diag-repo.js';
@@ -29,10 +30,10 @@ const dbPath = resolve(projectRoot, 'data', 'quant.db');
 const dataCenter = await createDataCenter({ dbPath });
 
 // 初始化 API 层数据库
-const apiDb = await initApiDb();
+const apiDb = await initApiDb(resolve(process.cwd(), 'data', 'api.db'), dbPath);
 
 // 使用 SQLite 任务服务
-const taskService = new SqliteTaskService(dataCenter.repos.tasks);
+const taskService = new SqliteTaskService(new SqliteTaskRepository(apiDb));
 await taskService.init();
 
 // ─── 注册 Repository 与 Service（三层架构） ──────────────────────────

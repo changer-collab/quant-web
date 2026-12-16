@@ -1,98 +1,76 @@
-/**
- * SQLite 连接管理 — sql.js 实现（纯 WASM，零编译）
- *
- * 与 services/data-center 保持一致的 sql.js 驱动方案，
- * 消除全项目对 better-sqlite3 native 模块的依赖。
- *
- * 默认路径：项目根目录 data/api.db
- * 可通过参数覆盖。
- *
- * 注意：sql.js 是内存数据库，close 时需手动 export 到文件实现持久化。
- */
-import initSqlJs, { type Database as SqlJsDatabase } from 'sql.js';
-import { drizzle, type SQLJsDatabase } from 'drizzle-orm/sql-js';
+import Database from 'better-sqlite3';
+import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import * as schema from './schema.js';
-import { resolve, dirname } from 'path';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { fileURLToPath } from 'node:url';
+import { resolve, dirname } from 'node:path';
+import { existsSync, mkdirSync } from 'node:fs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-export type ApiDb = SQLJsDatabase<typeof schema>;
-
+export type ApiDb = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
 let db: ApiDb | null = null;
-let sqlite: SqlJsDatabase | null = null;
-let currentDbPath: string | null = null;
 
-/** 获取 sql.js 包目录下的 wasm 文件路径（兼容 pnpm workspace） */
-function resolveWasmPath(file: string): string {
-  // 尝试从当前包 node_modules 定位
-  const fromPackage = resolve(
-    __dirname,
-    '..',
-    '..',
-    '..',
-    '..',
-    'node_modules',
-    'sql.js',
-    'dist',
-    file
-  );
-  if (existsSync(fromPackage)) return fromPackage;
-
-  // 尝试从 process.cwd() 向上逐层查找
-  let dir = process.cwd();
-  while (true) {
-    const candidate = resolve(dir, 'node_modules', 'sql.js', 'dist', file);
-    if (existsSync(candidate)) return candidate;
-    const parent = dirname(dir);
-    if (parent === dir) break; // 到达根目录
-    dir = parent;
-  }
-
-  // 最后尝试：从 sql.js 包自身位置定位
+export async function initApiDb(
+  dbPath = resolve(process.cwd(), 'data', 'api.db'),
+  legacyTaskDbPath?: string
+): Promise<ApiDb> {
+  if (db) return db;
+  mkdirSync(dirname(dbPath), { recursive: true });
+  const sqlite = new Database(dbPath);
   try {
-    const resolved = import.meta.resolve('sql.js/dist/' + file);
-    if (resolved.startsWith('file://')) {
-      return fileURLToPath(resolved);
-    }
-  } catch {
-    // ignore resolve failure
+    sqlite.pragma('journal_mode = WAL');
+    sqlite.pragma('foreign_keys = ON');
+    sqlite
+      .transaction(() => {
+        migrate(sqlite);
+        if (legacyTaskDbPath && existsSync(legacyTaskDbPath))
+          copyLegacyTasks(sqlite, legacyTaskDbPath);
+      })
+      .immediate();
+    db = drizzle(sqlite, { schema });
+    return db;
+  } catch (error) {
+    sqlite.close();
+    throw error;
   }
-
-  // 全部失败，返回默认路径（sql.js 会抛出明确错误）
-  return resolve(process.cwd(), 'node_modules', 'sql.js', 'dist', file);
 }
 
-export async function initApiDb(dbPath?: string): Promise<ApiDb> {
-  if (db) return db;
-
-  const resolvedPath = dbPath ?? resolve(process.cwd(), 'data', 'api.db');
-  const dir = dirname(resolvedPath);
-
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true });
+function copyLegacyTasks(sqlite: Database.Database, path: string) {
+  if (sqlite.prepare('SELECT 1 FROM api_migrations WHERE name=?').get('legacy_tasks')) return;
+  const legacy = new Database(path, { readonly: true });
+  try {
+    if (!legacy.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tasks'").get())
+      return;
+    const columns =
+      'id,type,status,payload,submitted_at,started_at,completed_at,result,error,progress,lines';
+    const insert = sqlite.prepare(
+      `INSERT INTO tasks (${columns}) VALUES (@id,@type,@status,@payload,@submitted_at,@started_at,@completed_at,@result,@error,@progress,@lines) ON CONFLICT(id) DO NOTHING`
+    );
+    for (const row of legacy
+      .prepare<[], Record<string, unknown>>(`SELECT ${columns} FROM tasks`)
+      .iterate()) {
+      if (row.status === 'running' || (row.status === 'pending' && row.type === 'backtest')) {
+        row.error =
+          row.status === 'running'
+            ? '旧任务缺少运行租约，迁移时已终止'
+            : '旧回测缺少冻结输入，请从工作台重新预检';
+        row.status = 'failed';
+        row.completed_at = Date.now();
+      }
+      insert.run(row);
+    }
+    sqlite.prepare('INSERT INTO api_migrations(name) VALUES (?)').run('legacy_tasks');
+  } finally {
+    legacy.close();
   }
+}
 
-  const SQL = await initSqlJs({
-    locateFile: (file: string) => resolveWasmPath(file),
-  });
-
-  if (existsSync(resolvedPath)) {
-    const buf = readFileSync(resolvedPath);
-    sqlite = new SQL.Database(buf);
-  } else {
-    sqlite = new SQL.Database();
-  }
-
-  currentDbPath = resolvedPath;
-
-  // 创建表
-  sqlite.run('PRAGMA journal_mode=WAL;');
-  sqlite.run('PRAGMA foreign_keys=ON;');
-  sqlite.run('PRAGMA busy_timeout=5000;');
-  sqlite.run(`
+function migrate(sqlite: Database.Database) {
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS api_migrations(name TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS tasks (
+      id TEXT PRIMARY KEY,type TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,
+      submitted_at INTEGER NOT NULL,started_at INTEGER,completed_at INTEGER,result TEXT,
+      error TEXT,progress INTEGER,lines TEXT,run_id TEXT,lease_token TEXT,lease_until INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status,submitted_at);
     CREATE TABLE IF NOT EXISTS backtest_reports (
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL,
@@ -203,6 +181,7 @@ export async function initApiDb(dbPath?: string): Promise<ApiDb> {
 
   // 迁移：为已有表安全添加新列（兼容旧 DB 文件，仅当列不存在时执行）
   const migrationColumns: Array<{ table: string; column: string; def: string }> = [
+    { table: 'backtest_reports', column: 'run_id', def: 'run_id TEXT' },
     // strategy_configs
     { table: 'strategy_configs', column: 'strategy_version', def: 'strategy_version TEXT' },
     {
@@ -236,21 +215,10 @@ export async function initApiDb(dbPath?: string): Promise<ApiDb> {
   ];
 
   for (const { table, column, def } of migrationColumns) {
-    try {
-      const info = sqlite.exec(`PRAGMA table_info('${table}')`);
-      if (info.length > 0) {
-        const existingCols = new Set(info[0].values.map((row) => row[1] as string));
-        if (!existingCols.has(column)) {
-          sqlite.run(`ALTER TABLE ${table} ADD COLUMN ${def}`);
-        }
-      }
-    } catch {
-      // PRAGMA 失败时静默跳过（表可能已被更高版本覆盖）
-    }
+    const info = sqlite.pragma(`table_info('${table}')`) as { name: string }[];
+    if (!info.some((c) => c.name === column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
   }
-
-  db = drizzle(sqlite, { schema });
-  return db;
+  sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_run ON backtest_reports(run_id)');
 }
 
 export function getApiDb(): ApiDb {
@@ -260,27 +228,7 @@ export function getApiDb(): ApiDb {
   return db;
 }
 
-/**
- * 关闭数据库连接。
- * @param persist 是否将内存数据库持久化到文件（默认 true）。
- *                测试场景传 false 跳过持久化。
- */
-export function closeApiDb(persist = true): void {
-  if (sqlite) {
-    if (persist && currentDbPath) {
-      const data = sqlite.export();
-      writeFileSync(currentDbPath, Buffer.from(data));
-    }
-    sqlite.close();
-    sqlite = null;
-    db = null;
-    currentDbPath = null;
-  }
-}
-
-/** 立即刷新 sql.js 内存数据库，供研究事件等不可丢失记录使用。 */
-export function flushApiDb(): void {
-  if (sqlite && currentDbPath) {
-    writeFileSync(currentDbPath, Buffer.from(sqlite.export()));
-  }
+export function closeApiDb(_persist?: boolean): void {
+  db?.$client.close();
+  db = null;
 }

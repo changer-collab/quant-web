@@ -2,6 +2,7 @@ import { sqliteTable, text, integer, real, index } from 'drizzle-orm/sqlite-core
 
 /** 回测报告表 */
 export const backtestReports = sqliteTable('backtest_reports', {
+  runId: text('run_id').unique(),
   id: text('id').primaryKey(),
   taskId: text('task_id').notNull(),
   strategyName: text('strategy_name').notNull(),
@@ -123,3 +124,20 @@ export const researchEventSessionIdx = index('idx_research_events_session').on(
 export const researchEventOccurredIdx = index('idx_research_events_occurred').on(
   researchEvents.occurredAt
 );
+
+export const tasks = sqliteTable('tasks', {
+  id: text('id').primaryKey(),
+  type: text('type').notNull(),
+  status: text('status').notNull(),
+  payload: text('payload').notNull(), // JSON
+  submittedAt: integer('submitted_at').notNull(),
+  startedAt: integer('started_at'),
+  completedAt: integer('completed_at'),
+  result: text('result'), // JSON
+  error: text('error'),
+  progress: integer('progress'),
+  lines: text('lines'), // JSON array
+  runId: text('run_id'),
+  leaseToken: text('lease_token'),
+  leaseUntil: integer('lease_until'),
+});
