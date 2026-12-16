@@ -10,14 +10,17 @@ describe('EMClient', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
   /** 创建测试用客户端，sessionTtl 设大让 session 只获取一次 */
-  function createTestClient(options: {
-    minInterval?: number;
-    maxRetry?: number;
-  } = {}): EMClient {
+  function createTestClient(
+    options: {
+      minInterval?: number;
+      maxRetry?: number;
+    } = {}
+  ): EMClient {
     return new EMClient({
       minInterval: options.minInterval ?? 10,
       jitter: 0,
@@ -29,13 +32,12 @@ describe('EMClient', () => {
 
   it('限流：连续两次请求间隔 ≥ minInterval', async () => {
     const minInterval = 200;
+    vi.useFakeTimers();
     const dataFetchTimestamps: number[] = [];
-    const sessionFetched = { done: false };
 
     const mockFetch = vi.fn(async (url: string) => {
-      const isSession = !sessionFetched.done && url.includes('eastmoney.com') && !url.includes('api');
-      if (isSession) {
-        sessionFetched.done = true;
+      if (url === 'https://quote.eastmoney.com/') {
+        await new Promise((resolve) => setTimeout(resolve, 100));
         return new Response('<html></html>', {
           status: 200,
           headers: { 'set-cookie': 'sid=test; Path=/' },
@@ -51,13 +53,17 @@ describe('EMClient', () => {
 
     const client = createTestClient({ minInterval });
 
-    await client.get('https://example.com/api1');
-    await client.get('https://example.com/api2');
+    const requests = Promise.all([
+      client.get('https://example.com/api1'),
+      client.get('https://example.com/api2'),
+    ]);
+    await vi.runAllTimersAsync();
+    await requests;
 
     expect(dataFetchTimestamps.length).toBe(2);
     const gap = dataFetchTimestamps[1] - dataFetchTimestamps[0];
-    expect(gap).toBeGreaterThanOrEqual(minInterval - 30);
-  }, 10000);
+    expect(gap).toBe(minInterval);
+  });
 
   it('429 重试：最多重试 maxRetry 次后成功', async () => {
     let dataCallCount = 0;
@@ -100,9 +106,7 @@ describe('EMClient', () => {
     vi.stubGlobal('fetch', mockFetch);
 
     const client = createTestClient({ maxRetry: 2 });
-    await expect(client.get('https://example.com/api')).rejects.toThrow(
-      /429/
-    );
+    await expect(client.get('https://example.com/api')).rejects.toThrow(/429/);
     expect(dataCallCount).toBe(3);
   }, 15000);
 
@@ -121,9 +125,7 @@ describe('EMClient', () => {
     vi.stubGlobal('fetch', mockFetch);
 
     const client = createTestClient({ maxRetry: 3 });
-    await expect(client.get('https://example.com/api')).rejects.toThrow(
-      /403/
-    );
+    await expect(client.get('https://example.com/api')).rejects.toThrow(/403/);
     expect(dataCallCount).toBe(1);
   });
 
@@ -158,7 +160,8 @@ describe('EMClient', () => {
     const sessionFetched = { done: false };
 
     const mockFetch = vi.fn(async (url: string) => {
-      const isSession = !sessionFetched.done && url.includes('eastmoney.com') && !url.includes('api');
+      const isSession =
+        !sessionFetched.done && url.includes('eastmoney.com') && !url.includes('api');
       if (isSession) {
         sessionFetched.done = true;
         executionOrder.push(`start:${url}`);
@@ -185,9 +188,7 @@ describe('EMClient', () => {
     const p3 = client.get('https://example.com/3');
     await Promise.all([p1, p2, p3]);
 
-    const dataEvents = executionOrder.filter(
-      (e) => !e.includes('eastmoney.com/')
-    );
+    const dataEvents = executionOrder.filter((e) => !e.includes('eastmoney.com/'));
     expect(dataEvents).toEqual([
       'start:https://example.com/1',
       'end:https://example.com/1',
