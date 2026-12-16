@@ -89,9 +89,8 @@ export class EMClient {
       if (attempt > 0) {
         await this.exponentialBackoff(attempt);
       }
-      await this.waitInterval();
-
       const cookie = await this.ensureSession();
+      await this.waitInterval();
       const response = await this.fetchWithTimeout(url, {
         method: 'GET',
         headers: {
@@ -138,9 +137,8 @@ export class EMClient {
       if (attempt > 0) {
         await this.exponentialBackoff(attempt);
       }
-      await this.waitInterval();
-
       const cookie = await this.ensureSession();
+      await this.waitInterval();
       const response = await this.fetchWithTimeout(url, {
         method: 'POST',
         headers: {

@@ -10,6 +10,7 @@ describe('EMClient', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -29,13 +30,12 @@ describe('EMClient', () => {
 
   it('限流：连续两次请求间隔 ≥ minInterval', async () => {
     const minInterval = 200;
+    vi.useFakeTimers();
     const dataFetchTimestamps: number[] = [];
-    const sessionFetched = { done: false };
 
     const mockFetch = vi.fn(async (url: string) => {
-      const isSession = !sessionFetched.done && url.includes('eastmoney.com') && !url.includes('api');
-      if (isSession) {
-        sessionFetched.done = true;
+      if (url === 'https://quote.eastmoney.com/') {
+        await new Promise((resolve) => setTimeout(resolve, 100));
         return new Response('<html></html>', {
           status: 200,
           headers: { 'set-cookie': 'sid=test; Path=/' },
@@ -51,13 +51,17 @@ describe('EMClient', () => {
 
     const client = createTestClient({ minInterval });
 
-    await client.get('https://example.com/api1');
-    await client.get('https://example.com/api2');
+    const requests = Promise.all([
+      client.get('https://example.com/api1'),
+      client.get('https://example.com/api2'),
+    ]);
+    await vi.runAllTimersAsync();
+    await requests;
 
     expect(dataFetchTimestamps.length).toBe(2);
     const gap = dataFetchTimestamps[1] - dataFetchTimestamps[0];
-    expect(gap).toBeGreaterThanOrEqual(minInterval - 30);
-  }, 10000);
+    expect(gap).toBe(minInterval);
+  });
 
   it('429 重试：最多重试 maxRetry 次后成功', async () => {
     let dataCallCount = 0;
