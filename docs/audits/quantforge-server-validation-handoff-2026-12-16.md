@@ -9,7 +9,7 @@
 
 ## 部署版本和隔离
 
-- 部署来源为 GitHub `changer-deploy-validation` 分支，提交 `d341524`。本地发布分支的改进提交 `2ba8cf9` 尚未推送或部署。
+- 部署来源为 GitHub `changer-deploy-validation` 分支，提交 `f5c00c1`。该版本包含 Worker 研究采集游标改用 PUT 的修复，已部署并重启 Worker 验证。
 - 程序、API 数据库、行情库、快照和运行日志均位于 `/home/aistock/quantforge-validation`。
 - Aistock 服务、进程、配置、数据库与定时任务未改动。验证期间 Aistock 健康探针返回 HTTP 200。
 - 目前运行单个 Worker。Worker 的 Git 同步间隔设置为 24 小时。
