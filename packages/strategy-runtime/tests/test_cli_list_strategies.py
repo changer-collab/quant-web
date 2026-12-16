@@ -211,3 +211,23 @@ def test_camelize_params_outputs_label_type_default_options():
     assert result[1]["type"] == "string"
     assert result[1]["default"] == "simple"
     assert result[1]["options"] == ["simple", "advanced"]
+
+
+def test_release_catalog_preserves_component_roles():
+    from quantforge_strategy.commands.list_strategies import run_list_strategies
+
+    entries = {row["name"]: row for row in run_list_strategies({})["data"]}
+    assert entries["dual_ma"]["kind"] == "timing"
+    assert entries["dual_ma"]["modes"] == ["traditional"]
+    assert entries["dual_ma"]["capability"] == {
+        "role": "standalone",
+        "canBacktest": True,
+        "canDiagnose": False,
+        "markets": ["CN_A"],
+        "timeframes": ["1d"],
+    }
+    assert entries["momentum_selector"]["capability"]["role"] == "selector"
+    assert entries["momentum_selector"]["capability"]["canBacktest"] is False
+    assert entries["ma_crossover"]["capability"]["role"] == "timing"
+    assert entries["equal_weight"]["capability"]["role"] == "position"
+    assert entries["rsi"]["capability"]["canBacktest"] is False

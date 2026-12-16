@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { FileText, AlertCircle } from 'lucide-react';
 import type { ResearchJob, UiCopy } from '../appData';
 import jobs from '../styles/jobs.module.css';
@@ -7,10 +8,12 @@ import buttons from '../styles/buttons.module.css';
 export function JobList({
   jobs: jobList,
   onViewReport,
+  taskLink,
   reportJobIds = [],
   ui,
 }: {
   jobs: ResearchJob[];
+  taskLink?: (job: ResearchJob) => ReactNode;
   onViewReport?: (job: ResearchJob) => void;
   reportJobIds?: string[];
   ui?: UiCopy;
@@ -23,7 +26,7 @@ export function JobList({
         <article className={jobs.jobCard} key={job.id}>
           <div>
             <span>{job.kind}</span>
-            <strong>{job.name}</strong>
+            <strong>{taskLink?.(job) ?? job.name}</strong>
             <small>{job.state}</small>
             {job.errorMessage && (
               <div className={jobs.errorDetail}>
@@ -41,12 +44,19 @@ export function JobList({
               ))}
             </div>
           ) : null}
-          <div className={jobs.progress} aria-label={`${job.progress}%`}>
-            <i
-              className={jobs.progressBar}
-              style={{ width: `${job.progress}%`, transition: 'width 0.3s ease' }}
-            />
-          </div>
+          {job.state.toLowerCase() === 'running' &&
+            (job.progress === undefined ? (
+              <span>{ui?.release.running ?? job.state}</span>
+            ) : (
+              <>
+                <progress
+                  value={job.progress}
+                  max={100}
+                  aria-label={ui?.release.running ?? job.state}
+                />
+                <span>{job.progress}%</span>
+              </>
+            ))}
           {ui && onViewReport && reportJobIdSet.has(job.id) && (
             <button
               className={buttons.secondaryAction}

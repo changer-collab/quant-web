@@ -1,3 +1,4 @@
+import type { StrategyCapability } from '../api/strategies';
 /**
  * 因子状态
  */
@@ -191,6 +192,7 @@ export interface StrategyParam {
 }
 
 export interface StrategyRow {
+  capability?: StrategyCapability;
   id: string;
   name: string;
   type: string;
@@ -333,7 +335,7 @@ export interface JobItem {
   name: string;
   kind: string;
   state: string;
-  progress: number;
+  progress?: number;
 }
 
 export interface ResearchJob extends JobItem {
@@ -467,6 +469,39 @@ export interface UiCopy {
   };
   /** 空状态占位文案 */
   emptyStrategies: string;
+  release: Record<
+    | 'running'
+    | 'coverage'
+    | 'noInstruments'
+    | 'source'
+    | 'symbol'
+    | 'start'
+    | 'end'
+    | 'query'
+    | 'expected'
+    | 'actual'
+    | 'noComparison'
+    | 'incomplete'
+    | 'different'
+    | 'runDisabled'
+    | 'totalReturn',
+    string
+  >;
+  navigation: {
+    loading: string;
+    loadError: string;
+    notFound: string;
+    chooseStrategy: string;
+    runUnavailable: string;
+    emptyTasks: string;
+    unknownCapability: string;
+    componentOnly: string;
+    notReleased: string;
+    roles: Record<StrategyCapability['role'], string>;
+    markets: string;
+    timeframes: string;
+    warmupBars: string;
+  };
   emptyJobs: string;
   emptyFactors: string;
   /** 指标说明文案 */

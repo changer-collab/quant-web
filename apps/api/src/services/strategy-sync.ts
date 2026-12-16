@@ -6,6 +6,16 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+export interface StrategyCapability {
+  role: 'standalone' | 'selector' | 'timing' | 'position';
+  canBacktest: boolean;
+  canDiagnose: boolean;
+  markets: 'CN_A'[];
+  timeframes: '1d'[];
+  warmupBars?: number;
+  unavailableReason?: 'COMPONENT_ONLY' | 'NOT_RELEASED' | 'CAPABILITY_UNAVAILABLE';
+}
+
 export interface PythonStrategyMeta {
   name: string;
   description: string;
@@ -28,6 +38,7 @@ export interface PythonStrategyMeta {
   version: string;
   modes: string[];
   kind: string;
+  capability?: Omit<StrategyCapability, 'unavailableReason'>;
   /** 是否可独立回测（组件策略如选股器/择时器/仓位器不实现 on_bar，不可独立回测） */
   backtestable: boolean;
   /** 策略分类（默认 non_factor，向后兼容） */
@@ -128,11 +139,46 @@ function camelToSnakeMeta(camel: Record<string, unknown>): PythonStrategyMeta {
       };
     }),
     version: (camel.version as string) ?? '0.0.0',
-    modes: [],
-    kind: 'combined',
+    modes: (camel.modes as string[]) ?? [],
+    kind: (camel.kind as string) ?? 'combined',
+    capability: camel.capability as PythonStrategyMeta['capability'],
     backtestable: (camel.backtestable as boolean) ?? false,
     category: (camel.category as string) ?? 'non_factor',
     subcategory: (camel.subcategory as string) ?? null,
+  };
+}
+
+export function resolveStrategyCapability(meta: PythonStrategyMeta): StrategyCapability {
+  const declaration = meta.capability;
+  if (!declaration) {
+    return {
+      role: 'standalone',
+      canBacktest: false,
+      canDiagnose: false,
+      markets: [],
+      timeframes: [],
+      unavailableReason: 'CAPABILITY_UNAVAILABLE',
+    };
+  }
+
+  const canBacktest =
+    meta.name === 'dual_ma' &&
+    declaration.role === 'standalone' &&
+    declaration.canBacktest &&
+    declaration.markets.includes('CN_A') &&
+    declaration.timeframes.includes('1d');
+
+  return {
+    role: declaration.role,
+    canBacktest,
+    canDiagnose: false,
+    markets: canBacktest ? ['CN_A'] : declaration.markets,
+    timeframes: canBacktest ? ['1d'] : declaration.timeframes,
+    unavailableReason: canBacktest
+      ? undefined
+      : declaration.role === 'standalone'
+        ? 'NOT_RELEASED'
+        : 'COMPONENT_ONLY',
   };
 }
 

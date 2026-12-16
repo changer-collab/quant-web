@@ -30,6 +30,14 @@ class StrategyParamDef:
 
 
 @dataclass(frozen=True)
+class StrategyCapabilityDeclaration:
+    can_backtest: bool = False
+    can_diagnose: bool = False
+    markets: tuple[str, ...] = ()
+    timeframes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class StrategyMeta:
     name: str
     description: str
@@ -40,6 +48,7 @@ class StrategyMeta:
     kind: StrategyKind = StrategyKind.Combined
     category: StrategyCategory = StrategyCategory.NON_FACTOR
     subcategory: StrategySubcategory | None = None
+    capability: StrategyCapabilityDeclaration = field(default_factory=StrategyCapabilityDeclaration)
 
     @property
     def factor_based(self) -> bool:

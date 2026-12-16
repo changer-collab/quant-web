@@ -21,10 +21,12 @@ import s from '../styles/workspace-page.module.css';
 interface WorkspacePageProps {
   strategy: StrategyRow;
   onBack: () => void;
+  allowTaskSubmission?: boolean;
   language: LanguageCode;
   ui: UiCopy;
   onBacktestComplete?: (result: {
     taskId: string;
+    reportId?: string;
     taskResult: Record<string, unknown> | undefined;
     config: {
       symbol: string;
@@ -306,6 +308,7 @@ function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void 
 export function WorkspacePage({
   strategy,
   onBack,
+  allowTaskSubmission = true,
   language,
   ui,
   onBacktestComplete,
@@ -582,6 +585,7 @@ export function WorkspacePage({
             setBacktestSubmitted(true);
             onBacktestComplete?.({
               taskId,
+              reportId: event.resultId,
               taskResult: data,
               config: {
                 symbol: backtestSymbol,
@@ -903,7 +907,7 @@ export function WorkspacePage({
             <button
               className={s.primaryButton}
               onClick={handleRunBacktest}
-              disabled={backtestLoading}
+              disabled={backtestLoading || !allowTaskSubmission}
               type="button"
             >
               {backtestLoading ? ui.workspaceBacktestRunning : ui.workspaceSubmitBacktest}
@@ -1060,6 +1064,7 @@ export function WorkspacePage({
   return (
     <div className={s.workspacePage}>
       {/* Back button */}
+      {!allowTaskSubmission && <p>{ui.release.runDisabled}</p>}
       <button className={s.backButton} onClick={onBack} type="button">
         {ui.workspaceBackButton}
       </button>
@@ -1137,7 +1142,7 @@ export function WorkspacePage({
                   <button
                     className={s.primaryButton}
                     onClick={handleRunDiagnostics}
-                    disabled={diagnosticLoading}
+                    disabled={diagnosticLoading || !allowTaskSubmission}
                     type="button"
                   >
                     {diagnosticLoading

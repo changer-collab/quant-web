@@ -9,6 +9,8 @@ from quantforge_strategy import (
     Bar, OrderSide, OrderType, OrderRequest, ParamType, ResearchMode,
     StrategyKind, StrategyParamDef, StrategyCategory, StrategySubcategory,
 )
+from quantforge_strategy.meta import StrategyCapabilityDeclaration
+
 from ..indicators import sma, crossover, crossunder, last_valid
 
 
@@ -39,6 +41,9 @@ class DualMAStrategy(Strategy):
             kind=StrategyKind.Timing,
             category=StrategyCategory.NON_FACTOR,
             subcategory=StrategySubcategory.TREND_CTA,
+            capability=StrategyCapabilityDeclaration(
+                can_backtest=True, markets=("CN_A",), timeframes=("1d",)
+            ),
         )
 
     @property
