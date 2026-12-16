@@ -80,10 +80,7 @@ export class EMClient {
   }
 
   /** GET + 重试逻辑 */
-  private async doGetWithRetry<T>(
-    url: string,
-    headers?: Record<string, string>
-  ): Promise<T> {
+  private async doGetWithRetry<T>(url: string, headers?: Record<string, string>): Promise<T> {
     let lastError: Error | null = null;
     for (let attempt = 0; attempt <= this.maxRetry; attempt++) {
       if (attempt > 0) {
@@ -94,8 +91,7 @@ export class EMClient {
       const response = await this.fetchWithTimeout(url, {
         method: 'GET',
         headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
           Referer: 'https://quote.eastmoney.com/',
           Cookie: cookie,
           ...headers,
@@ -108,16 +104,12 @@ export class EMClient {
       }
 
       if (response.status === 429 || response.status >= 500) {
-        lastError = new Error(
-          `EMClient ${response.status} (url=${url}, attempt=${attempt + 1})`
-        );
+        lastError = new Error(`EMClient ${response.status} (url=${url}, attempt=${attempt + 1})`);
         continue;
       }
 
       if (!response.ok) {
-        throw new Error(
-          `EMClient ${response.status} (url=${url}) — 非重试状态码`
-        );
+        throw new Error(`EMClient ${response.status} (url=${url}) — 非重试状态码`);
       }
 
       const text = await response.text();
@@ -142,8 +134,7 @@ export class EMClient {
       const response = await this.fetchWithTimeout(url, {
         method: 'POST',
         headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
           Referer: 'https://quote.eastmoney.com/',
           Cookie: cookie,
           'Content-Type': 'application/json',
@@ -165,9 +156,7 @@ export class EMClient {
       }
 
       if (!response.ok) {
-        throw new Error(
-          `EMClient POST ${response.status} (url=${url}) — 非重试状态码`
-        );
+        throw new Error(`EMClient POST ${response.status} (url=${url}) — 非重试状态码`);
       }
 
       const text = await response.text();
@@ -201,8 +190,7 @@ export class EMClient {
       const response = await this.fetchWithTimeout(EM_HOME_URL, {
         method: 'GET',
         headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         },
       });
       const setCookie = response.headers.get('set-cookie') ?? '';
@@ -223,10 +211,7 @@ export class EMClient {
   }
 
   /** fetch + 超时控制 */
-  private async fetchWithTimeout(
-    url: string,
-    init: RequestInit
-  ): Promise<Response> {
+  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeout);
     try {
@@ -237,10 +222,7 @@ export class EMClient {
   }
 
   /** 拼接 URL + query params */
-  private buildUrl(
-    base: string,
-    params?: Record<string, string | number>
-  ): string {
+  private buildUrl(base: string, params?: Record<string, string | number>): string {
     if (!params || Object.keys(params).length === 0) return base;
     const search = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) {

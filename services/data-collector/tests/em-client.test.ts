@@ -15,10 +15,12 @@ describe('EMClient', () => {
   });
 
   /** 创建测试用客户端，sessionTtl 设大让 session 只获取一次 */
-  function createTestClient(options: {
-    minInterval?: number;
-    maxRetry?: number;
-  } = {}): EMClient {
+  function createTestClient(
+    options: {
+      minInterval?: number;
+      maxRetry?: number;
+    } = {}
+  ): EMClient {
     return new EMClient({
       minInterval: options.minInterval ?? 10,
       jitter: 0,
@@ -104,9 +106,7 @@ describe('EMClient', () => {
     vi.stubGlobal('fetch', mockFetch);
 
     const client = createTestClient({ maxRetry: 2 });
-    await expect(client.get('https://example.com/api')).rejects.toThrow(
-      /429/
-    );
+    await expect(client.get('https://example.com/api')).rejects.toThrow(/429/);
     expect(dataCallCount).toBe(3);
   }, 15000);
 
@@ -125,9 +125,7 @@ describe('EMClient', () => {
     vi.stubGlobal('fetch', mockFetch);
 
     const client = createTestClient({ maxRetry: 3 });
-    await expect(client.get('https://example.com/api')).rejects.toThrow(
-      /403/
-    );
+    await expect(client.get('https://example.com/api')).rejects.toThrow(/403/);
     expect(dataCallCount).toBe(1);
   });
 
@@ -162,7 +160,8 @@ describe('EMClient', () => {
     const sessionFetched = { done: false };
 
     const mockFetch = vi.fn(async (url: string) => {
-      const isSession = !sessionFetched.done && url.includes('eastmoney.com') && !url.includes('api');
+      const isSession =
+        !sessionFetched.done && url.includes('eastmoney.com') && !url.includes('api');
       if (isSession) {
         sessionFetched.done = true;
         executionOrder.push(`start:${url}`);
@@ -189,9 +188,7 @@ describe('EMClient', () => {
     const p3 = client.get('https://example.com/3');
     await Promise.all([p1, p2, p3]);
 
-    const dataEvents = executionOrder.filter(
-      (e) => !e.includes('eastmoney.com/')
-    );
+    const dataEvents = executionOrder.filter((e) => !e.includes('eastmoney.com/'));
     expect(dataEvents).toEqual([
       'start:https://example.com/1',
       'end:https://example.com/1',
