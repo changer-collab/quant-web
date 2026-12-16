@@ -1,3 +1,4 @@
+import { RunRepository } from '../storage/run-repo.js';
 import type { TaskService, TaskView, TaskEvent, TaskEventHandler } from './task-service.js';
 import type { SqliteTaskRepository as TaskRepository } from '../storage/task-repo.js';
 import { TaskStatus, TaskType } from '../types.js';
@@ -39,6 +40,7 @@ export class SqliteTaskService implements TaskService {
   }
 
   async get(taskId: string): Promise<TaskView | undefined> {
+    new RunRepository().expire();
     return this.repo.getById(taskId);
   }
 
@@ -52,9 +54,9 @@ export class SqliteTaskService implements TaskService {
     }
     this.subscribers.get(taskId)!.add(handler);
     return () => {
-      const set=this.subscribers.get(taskId);
+      const set = this.subscribers.get(taskId);
       set?.delete(handler);
-      if(!set?.size)this.subscribers.delete(taskId);
+      if (!set?.size) this.subscribers.delete(taskId);
     };
   }
 

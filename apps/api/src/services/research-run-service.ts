@@ -57,6 +57,7 @@ function validate(body: Preflight) {
     participationRate,
   } = body ?? {};
   if (
+    Object.hasOwn(body ?? {}, 'snapshotPath') ||
     ![strategyId, configHash, symbol, benchmark, startDate, endDate].every(
       (s) => typeof s === 'string' && s.trim()
     ) ||
@@ -73,7 +74,10 @@ function validate(body: Preflight) {
       participationRate,
     ].every(Number.isFinite) ||
     initialCash <= 0 ||
-    ![initialCash, minCommission].every(value => Number.isSafeInteger(Math.round(value * 100)) && Math.round(value * 100) / 100 === value) ||
+    ![initialCash, minCommission].every(
+      (value) =>
+        Number.isSafeInteger(Math.round(value * 100)) && Math.round(value * 100) / 100 === value
+    ) ||
     minCommission < 0 ||
     commissionRate < 0 ||
     commissionRate > 1 ||
@@ -179,12 +183,13 @@ export class ResearchRunService {
     const input = validate(body);
     const { strategyId, startDate, endDate } = input;
     const meta = (await strategySyncService.syncFromPython()).find((m) => m.name === strategyId);
-    if (!meta || !resolveStrategyCapability(meta).canBacktest)
+    if (strategyId !== 'dual_ma' || !meta || !resolveStrategyCapability(meta).canBacktest)
       throw new RunError('STRATEGY_UNAVAILABLE', '策略未开放回测');
     const { configSnapshot: config } = await this.configs.getOrDefault(
       strategyId,
       meta.version,
-      meta.category as StrategyCategory, meta
+      meta.category as StrategyCategory,
+      meta
     );
     if (config.hash !== input.configHash || config.strategyVersion !== meta.version)
       throw new RunError('CONFIG_HASH_CONFLICT', '配置已更新，请刷新');

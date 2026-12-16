@@ -1,3 +1,5 @@
+import { SqliteTaskService } from '../../src/plugins/sqlite-task-service.js';
+import { SqliteTaskRepository } from '../../src/storage/task-repo.js';
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,7 +30,7 @@ let app: Awaited<ReturnType<typeof buildApp>>,
   dir: string;
 const submit = (overrides = {}) =>
   app.inject({ method: 'POST', url: '/api/runs/preflight', payload: { ...payload, ...overrides } });
-const taskService = { submit: vi.fn() };
+
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'run-'));
   vi.stubEnv('QUANT_SNAPSHOT_DIR', dir);
@@ -64,7 +66,7 @@ beforeEach(async () => {
     benchmarkBars: sessions.slice(2).map(({ date }) => ({ date, close: 100 })),
   };
   app = await buildApp({
-    taskService,
+    taskService: new SqliteTaskService(new SqliteTaskRepository(getApiDb())),
     dataCenter: { repos: { researchData: { readResearchRange: () => range } } },
     configService: {
       getOrDefault: async () => ({
@@ -149,7 +151,7 @@ it.each([
   expect(response.statusCode).toBe(code === 'CONFIG_HASH_CONFLICT' ? 409 : 422);
   expect(response.json().code).toBe(code);
   expect(getApiDb().select().from(runInputs).all()).toEqual([]);
-  expect(taskService.submit).not.toHaveBeenCalled();
+  expect(await app.taskService.list()).toHaveLength(0);
 });
 it('正式预览拒绝内容被篡改的快照', async () => {
   const { runInputId, snapshotId } = (await submit()).json();
@@ -169,21 +171,97 @@ it('不接受直接提交双均线诊断', async () => {
     },
   });
   expect(response.statusCode).toBe(422);
-  expect(taskService.submit).not.toHaveBeenCalled();
+  expect(await app.taskService.list()).toHaveLength(0);
 });
 
-const post=(url:string,payload:Record<string,unknown>={},token='')=>app.inject({url,method:'POST',payload,headers:{'X-Quant-Task-Lease':token}});
-it('提交幂等，冲突及写入失败不留下额外任务',async()=>{
-  expect((await submit({initialCash:1.001})).statusCode).toBe(422);
-  const {runInputId}=(await submit()).json();
-  const body={runInputId,idempotencyKey:'create'};
-  const res=await post('/api/runs',body);
+const post = (url: string, payload: Record<string, unknown> = {}, token = '') =>
+  app.inject({ url, method: 'POST', payload, headers: { 'X-Quant-Task-Lease': token } });
+it('提交幂等，冲突及写入失败不留下额外任务', async () => {
+  expect((await submit({ snapshotPath: 'bad' })).statusCode).toBe(422);
+  expect((await submit({ initialCash: 1.001 })).statusCode).toBe(422);
+  const { runInputId } = (await submit()).json();
+  const body = { runInputId, idempotencyKey: 'create' };
+  const res = await post('/api/runs', body);
   expect(res.statusCode).toBe(202);
-  expect((await post('/api/runs',body)).json()).toEqual(res.json());
-  expect((await post('/api/runs',{...body,runInputId:'other'})).statusCode).toBe(409);
+  expect((await post('/api/runs', body)).json()).toEqual(res.json());
+  expect((await post('/api/runs', { ...body, runInputId: 'other' })).statusCode).toBe(409);
   expect((await app.inject('/api/runs?strategyId=dual_ma&status=pending')).json()).toHaveLength(1);
-  const db=getApiDb().$client;
-  db.exec("CREATE TRIGGER rollback_test BEFORE INSERT ON run_operations BEGIN SELECT RAISE(ABORT,'rollback'); END");
-  expect((await post('/api/runs',{...body,idempotencyKey:'again'})).statusCode).toBe(500);
+  const db = getApiDb().$client;
+  db.exec(
+    "CREATE TRIGGER rollback_test BEFORE INSERT ON run_operations BEGIN SELECT RAISE(ABORT,'rollback'); END"
+  );
+  expect((await post('/api/runs', { ...body, idempotencyKey: 'again' })).statusCode).toBe(500);
   expect(db.prepare('select id from tasks').all()).toHaveLength(1);
+});
+
+it('租约失效后重试复用输入，完成写入唯一报告，重连读取信封', async () => {
+  const { runInputId } = (await submit()).json();
+  const { runId, taskId } = (await post('/api/runs', { runInputId, idempotencyKey: 'a' })).json();
+  const base = '/api/internal/tasks/';
+  const first = base + taskId;
+  const token = (await post(first + '/claim')).json().leaseToken;
+  expect(token).toBeTruthy();
+  expect((await post(first + '/claim')).statusCode).toBe(409);
+  expect((await post(first + '/heartbeat', {}, token)).statusCode).toBe(200);
+  expect((await post(first + '/event', { type: 'progress', percent: 55 }, 'bad')).statusCode).toBe(
+    409
+  );
+  expect((await post(first + '/event', { type: 'progress', percent: 55 }, token)).statusCode).toBe(
+    200
+  );
+  expect((await app.inject('/api/tasks/' + taskId)).json().progress).toBe(55);
+  const db = getApiDb().$client;
+  db.prepare('UPDATE tasks SET lease_until=0 WHERE id=?').run(taskId);
+  expect((await post(first + '/complete', {}, token)).statusCode).toBe(409);
+  const detail = '/api/runs/' + runId;
+  expect((await app.inject(detail)).json()).toMatchObject({
+    retryable: true,
+    error: 'LEASE_EXPIRED',
+  });
+  const retry = async (key: string) => {
+    const next = (await post(detail + '/retry', { idempotencyKey: key })).json();
+    expect(next.runId).toBe(runId);
+    expect(next.taskId).not.toBe(taskId);
+    const path = base + next.taskId;
+    const claim = (await post(path + '/claim')).json();
+    expect(claim.runInputId).toBe(runInputId);
+    const input = await app.inject({
+      url: path + '/input',
+      headers: { 'x-quant-task-lease': claim.leaseToken },
+    });
+    expect(input.json()).toEqual((await app.inject(detail)).json().runInput);
+    return {
+      id: next.taskId,
+      complete: () =>
+        post(
+          path + '/complete',
+          {
+            result: {
+              engineVersion: '1',
+              metrics: { annualizedReturn: null, totalReturn: 0 },
+              orders: [],
+              trades: [],
+              equityCurve: [],
+              benchmarkCurve: [],
+            },
+          },
+          claim.leaseToken
+        ),
+    };
+  };
+  const broken = await retry('b');
+  db.exec(
+    "CREATE TRIGGER bad_report BEFORE INSERT ON backtest_reports BEGIN SELECT RAISE(ABORT,'broken'); END"
+  );
+  expect((await broken.complete()).json().status).toBe('failed');
+  db.exec('DROP TRIGGER bad_report');
+  const last = await retry('c');
+  const done = (await last.complete()).json();
+  expect(done).toMatchObject({ status: 'completed', resultType: 'backtest' });
+  expect((await last.complete()).json()).toEqual(done);
+  expect((await app.inject('/api/reports/' + done.resultId)).json()).toMatchObject({
+    annualizedReturn: null,
+    totalReturn: 0,
+  });
+  expect((await app.inject('/api/tasks/' + last.id + '/stream')).body).toContain(done.resultId);
 });

@@ -32,6 +32,12 @@ function rowToReport(row: ReportRow): BacktestReport {
 }
 
 export class ReportRepository {
+  saveResearch(runId: string, report: typeof backtestReports.$inferInsert) {
+    getApiDb()
+      .insert(backtestReports)
+      .values({ ...report, runId })
+      .run();
+  }
   async save(report: BacktestReport): Promise<void> {
     const db = getApiDb();
     const row = {

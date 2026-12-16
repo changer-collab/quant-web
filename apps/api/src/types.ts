@@ -291,12 +291,12 @@ export interface BacktestReportSummary {
   startTime?: number;
   endTime?: number;
   createdAt: number;
-  totalReturn: number;
-  annualizedReturn: number;
-  sharpeRatio: number;
-  maxDrawdown: number;
-  winRate: number;
-  totalTrades: number;
+  totalReturn: number | null;
+  annualizedReturn: number | null;
+  sharpeRatio: number | null;
+  maxDrawdown: number | null;
+  winRate: number | null;
+  totalTrades: number | null;
 }
 
 export interface BacktestReport extends BacktestReportSummary {

@@ -12,12 +12,12 @@ export const backtestReports = sqliteTable('backtest_reports', {
   endTime: integer('end_time'),
   createdAt: integer('created_at').notNull(),
   // 核心指标
-  totalReturn: real('total_return').notNull(),
-  annualizedReturn: real('annualized_return').notNull(),
-  sharpeRatio: real('sharpe_ratio').notNull(),
-  maxDrawdown: real('max_drawdown').notNull(),
-  winRate: real('win_rate').notNull(),
-  totalTrades: integer('total_trades').notNull(),
+  totalReturn: real('total_return'),
+  annualizedReturn: real('annualized_return'),
+  sharpeRatio: real('sharpe_ratio'),
+  maxDrawdown: real('max_drawdown'),
+  winRate: real('win_rate'),
+  totalTrades: integer('total_trades'),
   // 完整报告数据（JSON 序列化）
   reportData: text('report_data').notNull(),
 });

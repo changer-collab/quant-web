@@ -1,3 +1,8 @@
+import { SqliteTaskService } from '../plugins/sqlite-task-service.js';
+import type { TaskEvent } from '../plugins/task-service.js';
+import { RunRepository, reject } from '../storage/run-repo.js';
+import { ReportRepository } from '../storage/report-repo.js';
+import { BacktestResultProcessor } from '../services/result-processors/backtest-result-processor.js';
 import { TaskType, TaskStatus } from '../types.js';
 import type { FastifyInstance } from 'fastify';
 
@@ -71,7 +76,7 @@ export async function taskRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: validationError });
     }
 
-    if(type===TaskType.Backtest)return reply.code(422).send({code:'PREFLIGHT_REQUIRED'});
+    if (type === TaskType.Backtest) return reply.code(422).send({ code: 'PREFLIGHT_REQUIRED' });
     if (type === TaskType.Diagnostics && payload.strategy === 'dual_ma') {
       return reply.code(422).send({ code: 'STRATEGY_UNAVAILABLE', message: '双均线尚未开放诊断' });
     }
@@ -93,59 +98,158 @@ export async function taskRoutes(app: FastifyInstance) {
   /** SSE: 流式推送任务事件 */
   app.get<{ Params: { id: string } }>('/:id/stream', async (req, reply) => {
     const taskId = (req.params as { id: string }).id;
+    const queued: TaskEvent[] = [];
+    let ready = false;
+    let timer: NodeJS.Timeout | undefined;
+    function send(event: TaskEvent) {
+      if (!ready) {
+        queued.push(event);
+        return;
+      }
+      if (reply.raw.writableEnded) return;
+      reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
+      if (event.type === 'result' || event.type === 'error') {
+        cleanup();
+        reply.raw.end();
+      }
+    }
+    const unsubscribe = app.taskService.subscribe(taskId, send);
+    function cleanup() {
+      clearInterval(timer);
+      unsubscribe();
+    }
+    reply.raw.once('close', cleanup);
     const task = await app.taskService.get(taskId);
     if (!task) {
+      cleanup();
       return reply.code(404).send({ error: 'Task not found' });
     }
-
-    // 设置 SSE 响应头
+    if (reply.raw.destroyed) return;
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
-
-    // 发送初始状态
-    reply.raw.write(
-      `data: ${JSON.stringify({ type: 'status', taskId, message: task.status, percent: task.progress ?? 0 })}\n\n`
-    );
-
-    // 订阅后续事件
-    const unsubscribe = app.taskService.subscribe(taskId, (event) => {
-      reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
-      // 任务终态时关闭连接
-      if (event.type === 'result' || event.type === 'error') {
-        unsubscribe();
-        reply.raw.end();
-      }
-    });
-
-    // 如果任务已完成，直接发送终态事件
-    if (task.status === 'completed' || task.status === 'failed') {
-      const finalEvent =
-        task.status === 'completed'
-          ? { type: 'result' as const, taskId, data: task.result }
-          : {
-              type: 'error' as const,
-              taskId,
-              error: { code: 'TASK_FAILED', message: task.error ?? 'Unknown error' },
-            };
-      reply.raw.write(`data: ${JSON.stringify(finalEvent)}\n\n`);
-      unsubscribe();
-      reply.raw.end();
-      return;
+    ready = true;
+    timer = setInterval(async () => {
+      const state = await app.taskService.get(taskId);
+      if (state) terminal(state);
+      if (!reply.raw.writableEnded) reply.raw.write(': heartbeat\n\n');
+    }, 15000);
+    function terminal(state: import('../plugins/task-service.js').TaskView) {
+      if (state.status === 'completed')
+        send({
+          type: 'result',
+          taskId,
+          data: state.result,
+          resultId: state.result?.resultId as string,
+          resultType: state.result?.resultType as string,
+        });
+      if (state.status === 'failed')
+        send({
+          type: 'error',
+          taskId,
+          error: { code: 'TASK_FAILED', message: state.error ?? 'Unknown error' },
+        });
     }
+    send({ type: 'status', taskId, message: task.status, percent: task.progress ?? 0 });
+    terminal(task);
+    queued.forEach(send);
+  });
+}
 
-    // 客户端断开时清理
-    req.raw.on('close', () => {
-      unsubscribe();
+async function durableRoutes(app: FastifyInstance, tasks: SqliteTaskService) {
+  const runs = new RunRepository();
+  const reports = new BacktestResultProcessor(app.reportRepository ?? new ReportRepository());
+  type Route = { Params: { id: string } };
+  const lease = (req: { headers: Record<string, unknown> }) => req.headers['x-quant-task-lease'];
+  app.addHook('preHandler', async () => {
+    for (const { id } of runs.expire())
+      tasks.publish(id, {
+        taskId: id,
+        type: 'error',
+        error: { code: 'LEASE_EXPIRED', message: 'LEASE_EXPIRED' },
+      });
+  });
+  app.get('/pending', async () => tasks.list({ status: TaskStatus.Pending }));
+  app.post<Route>('/:id/claim', async (req) => {
+    const taskId = req.params.id;
+    const claimed = runs.claim(taskId);
+    tasks.publish(taskId, { taskId, type: 'status', message: 'running' });
+    return claimed;
+  });
+  app.get<Route>('/:id/input', async (req) => {
+    const task = await tasks.get(req.params.id);
+    return runs.leased(
+      req.params.id,
+      lease(req),
+      () => runs.getInput(String(task?.payload.runInputId)) ?? reject('RUN_INPUT_NOT_FOUND', 404)
+    );
+  });
+  app.post<Route>('/:id/heartbeat', async (req) => {
+    runs.heartbeat(req.params.id, lease(req));
+    return { ok: true };
+  });
+  app.post<Route & { Body: TaskEvent }>('/:id/event', async (req) => {
+    const taskId = req.params.id;
+    const { type, percent, message, level } = req.body;
+    if (type !== 'log' && type !== 'progress') reject('INVALID_EVENT', 400);
+    runs.progress(taskId, lease(req), type === 'progress' ? percent : undefined);
+    tasks.publish(taskId, { taskId, type, percent, message, level });
+    return { ok: true };
+  });
+  function fail(taskId: string, token: unknown, message: string) {
+    runs.fail(taskId, token, message);
+    tasks.publish(taskId, { taskId, type: 'error', error: { code: 'TASK_FAILED', message } });
+    return { ok: true, status: 'failed' };
+  }
+  app.post<Route & { Body: { error: string } }>('/:id/fail', async (req) =>
+    fail(req.params.id, lease(req), req.body.error)
+  );
+  app.post<Route & { Body: { result: Record<string, unknown> } }>('/:id/complete', async (req) => {
+    const taskId = req.params.id,
+      token = lease(req);
+    const task = await tasks.get(taskId);
+    if (!task) reject('TASK_NOT_FOUND', 404);
+    const prior = runs.leased(taskId, token, () => null, true);
+    if (prior) return { ok: true, status: 'completed', ...prior };
+    const { result } = req.body;
+    if (result && Object.hasOwn(result, 'snapshotPath')) reject('INVALID_RESULT', 400);
+    let data;
+    try {
+      if (task.type === TaskType.Backtest) {
+        const input = runs.getInput(String(task.payload.runInputId));
+        if (!input) throw new Error('RUN_INPUT_NOT_FOUND');
+        const save = reports.prepareResearch(taskId, input, result);
+        data = runs.complete(taskId, token, (runId) => save(runId ?? reject('RUN_NOT_FOUND')));
+      } else {
+        const processor = app.resultProcessorRegistry.get(task.type);
+        const envelope = await processor?.process({ task, result });
+        data = runs.complete(taskId, token, () => ({
+          ...result,
+          resultId: envelope?.resultId,
+          resultType: envelope?.resultType,
+        }));
+      }
+    } catch (error) {
+      if ((error as { statusCode?: number }).statusCode === 409) throw error;
+      return fail(taskId, token, error instanceof Error ? error.message : String(error));
+    }
+    tasks.publish(taskId, {
+      taskId,
+      type: 'result',
+      data,
+      resultId: data.resultId,
+      resultType: data.resultType,
     });
+    return { ...data, ok: true, status: 'completed' };
   });
 }
 
 /** 内部路由 — 供 Worker 通过 HTTP 调用，不对外暴露 */
 export async function internalTaskRoutes(app: FastifyInstance) {
+  if (app.taskService instanceof SqliteTaskService) return durableRoutes(app, app.taskService);
   /** Worker 获取 pending 任务 */
   app.get('/pending', async () => {
     return await app.taskService.list({ status: TaskStatus.Pending });

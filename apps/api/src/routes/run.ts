@@ -8,22 +8,33 @@ export async function runRoutes(app: FastifyInstance) {
   const root =
     process.env.QUANT_SNAPSHOT_DIR ||
     fileURLToPath(new URL('../../../../runtime/snapshots/', import.meta.url));
-  const runs=new RunRepository();
-  app.addHook('preHandler',async()=>{ runs.expire() });
-  app.get<{Querystring:Parameters<RunRepository['list']>[0]}>('/',async req=>runs.list(req.query));
-  app.get<{Params:{runId:string}}>('/:runId',async(req,reply)=>{
-    const row=runs.list({runId:req.params.runId})[0];
-    if(!row)return reply.code(404).send({code:'RUN_NOT_FOUND'});
-    return {...row,runInput:runs.getInput(row.runInputId)};
+  const runs = new RunRepository();
+  app.addHook('preHandler', async () => {
+    runs.expire();
   });
-  app.post<{Body:{idempotencyKey:string;runInputId:string}}>('/',async(req,reply)=>{
-    const result=runs.submit(req.body?.idempotencyKey,req.body?.runInputId);
+  app.get<{ Querystring: Parameters<RunRepository['list']>[0] }>('/', async (req) =>
+    runs.list(req.query)
+  );
+  app.get<{ Params: { runId: string } }>('/:runId', async (req, reply) => {
+    const row = runs.list({ runId: req.params.runId })[0];
+    if (!row) return reply.code(404).send({ code: 'RUN_NOT_FOUND' });
+    return { ...row, runInput: runs.getInput(row.runInputId) };
+  });
+  app.post<{ Body: { idempotencyKey: string; runInputId: string } }>('/', async (req, reply) => {
+    if (Object.keys(req.body ?? {}).some((k) => !['idempotencyKey', 'runInputId'].includes(k)))
+      return reply.code(400).send({ code: 'INVALID_REQUEST' });
+    const result = runs.submit(req.body?.idempotencyKey, req.body?.runInputId);
     return reply.code(202).send(result);
   });
-  app.post<{Params:{runId:string};Body:{idempotencyKey:string}}>('/:runId/retry',async(req,reply)=>{
-    const result=runs.submit(req.body?.idempotencyKey,req.params.runId,true);
-    return reply.code(202).send(result);
-  });
+  app.post<{ Params: { runId: string }; Body: { idempotencyKey: string } }>(
+    '/:runId/retry',
+    async (req, reply) => {
+      if (Object.keys(req.body ?? {}).some((k) => k !== 'idempotencyKey'))
+        return reply.code(400).send({ code: 'INVALID_REQUEST' });
+      const result = runs.submit(req.body?.idempotencyKey, req.params.runId, true);
+      return reply.code(202).send(result);
+    }
+  );
   const service = new ResearchRunService(
     app.dataCenter.repos?.researchData,
     app.configService,

@@ -27,6 +27,58 @@ function cleanArray(arr: unknown): string[] {
 export class BacktestResultProcessor implements ResultProcessor {
   constructor(private reportRepo: ReportRepository) {}
 
+  prepareResearch(
+    taskId: string,
+    input: import('../../types.js').RunInput,
+    result: Record<string, unknown>
+  ) {
+    const { engineVersion, metrics, equityCurve, orders, trades, benchmarkCurve } = result;
+    if (
+      typeof engineVersion !== 'string' ||
+      !engineVersion ||
+      !metrics ||
+      typeof metrics !== 'object' ||
+      Array.isArray(metrics) ||
+      ![equityCurve, orders, trades, benchmarkCurve].every(Array.isArray)
+    )
+      throw new Error('INVALID_RESULT');
+    const metric = (key: string) => {
+      const value = (metrics as Record<string, unknown>)[key];
+      if (value == null) return null;
+      if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('INVALID_RESULT');
+      return value;
+    };
+    const report = {
+      id: crypto.randomUUID(),
+      taskId,
+      strategyName: input.strategyId,
+      symbol: input.symbol,
+      timeframe: input.timeframe,
+      startTime: Date.parse(input.startDate),
+      endTime: Date.parse(input.endDate),
+      createdAt: Date.now(),
+      totalReturn: metric('totalReturn'),
+      annualizedReturn: metric('annualizedReturn'),
+      maxDrawdown: metric('maxDrawdown'),
+      winRate: metric('winRate'),
+      sharpeRatio: metric('sharpeRatio'),
+      totalTrades: metric('totalTrades'),
+      reportData: JSON.stringify({
+        engineVersion,
+        metrics,
+        equityCurve,
+        orders,
+        trades,
+        benchmarkCurve,
+        runInput: input,
+        executionRulesVersion: input.executionRulesVersion,
+      }),
+    };
+    return (runId: string) => {
+      this.reportRepo.saveResearch(runId, report);
+      return { resultId: report.id, resultType: 'backtest', reportId: report.id };
+    };
+  }
   async process(ctx: ResultProcessorContext): Promise<ResultProcessorOutput> {
     const { task, result } = ctx;
     const taskResult = result as {

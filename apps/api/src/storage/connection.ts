@@ -62,6 +62,28 @@ function copyLegacyTasks(sqlite: Database.Database, path: string) {
   }
 }
 
+const reportDDL = `    CREATE TABLE IF NOT EXISTS backtest_reports (
+      id TEXT PRIMARY KEY, run_id TEXT,
+      task_id TEXT NOT NULL,
+      strategy_name TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      timeframe TEXT NOT NULL,
+      start_time INTEGER,
+      end_time INTEGER,
+      created_at INTEGER NOT NULL,
+      total_return REAL,
+      annualized_return REAL,
+      sharpe_ratio REAL,
+      max_drawdown REAL,
+      win_rate REAL,
+      total_trades INTEGER,
+      report_data TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_reports_strategy ON backtest_reports(strategy_name);
+    CREATE INDEX IF NOT EXISTS idx_reports_symbol ON backtest_reports(symbol);
+    CREATE INDEX IF NOT EXISTS idx_reports_created ON backtest_reports(created_at);
+
+`;
 function migrate(sqlite: Database.Database) {
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS api_migrations(name TEXT PRIMARY KEY);
@@ -79,27 +101,7 @@ function migrate(sqlite: Database.Database) {
     CREATE TABLE IF NOT EXISTS run_operations (
       key TEXT PRIMARY KEY, operation TEXT NOT NULL, response TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS backtest_reports (
-      id TEXT PRIMARY KEY,
-      task_id TEXT NOT NULL,
-      strategy_name TEXT NOT NULL,
-      symbol TEXT NOT NULL,
-      timeframe TEXT NOT NULL,
-      start_time INTEGER,
-      end_time INTEGER,
-      created_at INTEGER NOT NULL,
-      total_return REAL NOT NULL,
-      annualized_return REAL NOT NULL,
-      sharpe_ratio REAL NOT NULL,
-      max_drawdown REAL NOT NULL,
-      win_rate REAL NOT NULL,
-      total_trades INTEGER NOT NULL,
-      report_data TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_reports_strategy ON backtest_reports(strategy_name);
-    CREATE INDEX IF NOT EXISTS idx_reports_symbol ON backtest_reports(symbol);
-    CREATE INDEX IF NOT EXISTS idx_reports_created ON backtest_reports(created_at);
-
+${reportDDL}
     CREATE TABLE IF NOT EXISTS factor_evaluations (
       id TEXT PRIMARY KEY,
       factor_id TEXT NOT NULL,
@@ -225,6 +227,21 @@ function migrate(sqlite: Database.Database) {
   for (const { table, column, def } of migrationColumns) {
     const info = sqlite.pragma(`table_info('${table}')`) as { name: string }[];
     if (!info.some((c) => c.name === column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
+  }
+  if (
+    sqlite
+      .prepare(
+        "SELECT 1 FROM pragma_table_info('backtest_reports') WHERE name='annualized_return' AND [notnull]=1"
+      )
+      .get()
+  ) {
+    const columns =
+      'id,run_id,task_id,strategy_name,symbol,timeframe,start_time,end_time,created_at,total_return,annualized_return,sharpe_ratio,max_drawdown,win_rate,total_trades,report_data';
+    sqlite.exec(`ALTER TABLE backtest_reports RENAME TO legacy_reports;
+      ${reportDDL}
+      INSERT INTO backtest_reports (${columns}) SELECT ${columns} FROM legacy_reports;
+      DROP TABLE legacy_reports;
+      ${reportDDL}`);
   }
   sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_run ON backtest_reports(run_id)');
 }
