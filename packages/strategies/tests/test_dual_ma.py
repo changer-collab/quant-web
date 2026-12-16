@@ -13,7 +13,8 @@ def test_meta():
 def test_init():
     s = DualMAStrategy(short_period=3, long_period=5)
     s.init(None)  # type: ignore
-    assert s._bought is False
+    s.warmup_bar(Bar("X", TimeFrame.D1, 1, 10, 10, 10, 10, 1000))
+    assert list(s._prices) == [10]
 
 
 def test_golden_cross_triggers_buy():
@@ -37,7 +38,7 @@ def test_golden_cross_triggers_buy():
             return MockAccount()
 
         def get_position(self, symbol):
-            return MockPosition(0 if not s._bought else 100)
+            return MockPosition(0 if not submitted_orders else 100)
 
         def submit_order(self, order):
             submitted_orders.append(order)
@@ -52,14 +53,12 @@ def test_golden_cross_triggers_buy():
     # 应至少有一笔买入订单
     buy_orders = [o for o in submitted_orders if o.side == OrderSide.Buy]
     assert len(buy_orders) >= 1, "金叉应触发买入"
-    assert s._bought is True
 
 
 def test_death_cross_triggers_sell():
     """死叉（短均线下穿长均线）应触发卖出"""
     s = DualMAStrategy(short_period=2, long_period=3)
     s.init(None)  # type: ignore
-    s._bought = True  # 模拟已持仓
 
     # 构造价格序列：先上涨（短均线 > 长均线），再下跌触发死叉
     prices = [8.0, 10.0, 9.0, 8.0, 7.0, 6.0, 5.0]
@@ -92,7 +91,6 @@ def test_death_cross_triggers_sell():
     # 应至少有一笔卖出订单
     sell_orders = [o for o in submitted_orders if o.side == OrderSide.Sell]
     assert len(sell_orders) >= 1, "死叉应触发卖出"
-    assert s._bought is False
 
 
 def test_no_signal_no_trade():
