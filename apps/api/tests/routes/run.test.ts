@@ -171,3 +171,19 @@ it('不接受直接提交双均线诊断', async () => {
   expect(response.statusCode).toBe(422);
   expect(taskService.submit).not.toHaveBeenCalled();
 });
+
+const post=(url:string,payload:Record<string,unknown>={},token='')=>app.inject({url,method:'POST',payload,headers:{'X-Quant-Task-Lease':token}});
+it('提交幂等，冲突及写入失败不留下额外任务',async()=>{
+  expect((await submit({initialCash:1.001})).statusCode).toBe(422);
+  const {runInputId}=(await submit()).json();
+  const body={runInputId,idempotencyKey:'create'};
+  const res=await post('/api/runs',body);
+  expect(res.statusCode).toBe(202);
+  expect((await post('/api/runs',body)).json()).toEqual(res.json());
+  expect((await post('/api/runs',{...body,runInputId:'other'})).statusCode).toBe(409);
+  expect((await app.inject('/api/runs?strategyId=dual_ma&status=pending')).json()).toHaveLength(1);
+  const db=getApiDb().$client;
+  db.exec("CREATE TRIGGER rollback_test BEFORE INSERT ON run_operations BEGIN SELECT RAISE(ABORT,'rollback'); END");
+  expect((await post('/api/runs',{...body,idempotencyKey:'again'})).statusCode).toBe(500);
+  expect(db.prepare('select id from tasks').all()).toHaveLength(1);
+});

@@ -217,20 +217,12 @@ describe('Report Routes', () => {
       });
 
       // 提交回测任务（含有效 configSnapshot）
-      const submitRes = await app.inject({
-        method: 'POST',
-        url: '/api/tasks',
-        payload: {
-          type: 'backtest',
-          payload: {
+      const {id:taskId}=await app.taskService.submit(TaskType.Backtest,{
             strategy: 'dual_ma',
             symbol: '600519',
             timeframe: '1d',
             configSnapshot: { strategy: 'dual_ma', params: {} },
-          },
-        },
-      });
-      const taskId = submitRes.json().id;
+          });
 
       // Worker 完成任务并提交 backtestResult
       await app.inject({
@@ -269,22 +261,14 @@ describe('Report Routes', () => {
       const startTs = new Date('2023-01-02T00:00:00').getTime();
       const endTs = new Date('2024-12-30T00:00:00').getTime();
 
-      const submitRes = await app.inject({
-        method: 'POST',
-        url: '/api/tasks',
-        payload: {
-          type: 'backtest',
-          payload: {
+      const {id:taskId}=await app.taskService.submit(TaskType.Backtest,{
             strategy: 'dual_ma',
             symbol: '600519',
             timeframe: '1d',
             startTs,
             endTs,
             configSnapshot: { strategy: 'dual_ma', params: {} },
-          },
-        },
-      });
-      const taskId = submitRes.json().id;
+          });
 
       await app.inject({
         method: 'POST',
@@ -318,20 +302,12 @@ describe('Report Routes', () => {
         resultProcessorRegistry,
       });
 
-      const submitRes = await app.inject({
-        method: 'POST',
-        url: '/api/tasks',
-        payload: {
-          type: 'backtest',
-          payload: {
+      const {id:taskId}=await app.taskService.submit(TaskType.Backtest,{
             strategy: 'dual_ma',
             symbol: '600519',
             timeframe: '1d',
             configSnapshot: { strategy: 'dual_ma', params: {} },
-          },
-        },
-      });
-      const taskId = submitRes.json().id;
+          });
 
       await app.inject({
         method: 'POST',
@@ -368,20 +344,12 @@ describe('Report Routes', () => {
         resultProcessorRegistry,
       });
 
-      const submitRes = await app.inject({
-        method: 'POST',
-        url: '/api/tasks',
-        payload: {
-          type: 'backtest',
-          payload: {
+      const {id:taskId}=await app.taskService.submit(TaskType.Backtest,{
             strategy: 'dual_ma',
             symbol: '600519',
             timeframe: '1d',
             configSnapshot: { strategy: 'dual_ma', params: {} },
-          },
-        },
-      });
-      const taskId = submitRes.json().id;
+          });
 
       await app.inject({
         method: 'POST',

@@ -71,6 +71,7 @@ export async function taskRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: validationError });
     }
 
+    if(type===TaskType.Backtest)return reply.code(422).send({code:'PREFLIGHT_REQUIRED'});
     if (type === TaskType.Diagnostics && payload.strategy === 'dual_ma') {
       return reply.code(422).send({ code: 'STRATEGY_UNAVAILABLE', message: '双均线尚未开放诊断' });
     }

@@ -14,7 +14,7 @@ export class SqliteTaskService implements TaskService {
     if (tasks.length > 0) {
       const maxId = Math.max(
         ...tasks.map((t) => {
-          const num = parseInt(t.id.replace('task-', ''), 10);
+          const num = Number(/^task-(\d+)$/.exec(t.id)?.[1]);
           return isNaN(num) ? 0 : num;
         })
       );
@@ -34,7 +34,7 @@ export class SqliteTaskService implements TaskService {
       lines: [],
     };
     await this.repo.save(task);
-    this._emit(id, { type: 'status', taskId: id, message: task.status });
+    this.publish(id, { type: 'status', taskId: id, message: task.status });
     return task;
   }
 
@@ -51,7 +51,11 @@ export class SqliteTaskService implements TaskService {
       this.subscribers.set(taskId, new Set());
     }
     this.subscribers.get(taskId)!.add(handler);
-    return () => this.subscribers.get(taskId)?.delete(handler);
+    return () => {
+      const set=this.subscribers.get(taskId);
+      set?.delete(handler);
+      if(!set?.size)this.subscribers.delete(taskId);
+    };
   }
 
   async updateTask(taskId: string, updates: Partial<TaskView>, event?: TaskEvent): Promise<void> {
@@ -62,11 +66,11 @@ export class SqliteTaskService implements TaskService {
     await this.repo.save(updated);
 
     if (event) {
-      this._emit(taskId, event);
+      this.publish(taskId, event);
     }
   }
 
-  private _emit(taskId: string, event: TaskEvent): void {
+  publish(taskId: string, event: TaskEvent): void {
     this.subscribers.get(taskId)?.forEach((h) => h(event));
   }
 }

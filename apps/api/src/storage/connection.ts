@@ -72,6 +72,13 @@ function migrate(sqlite: Database.Database) {
     );
     CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status,submitted_at);
     CREATE TABLE IF NOT EXISTS run_inputs (id TEXT PRIMARY KEY, input_json TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS runs (
+      id TEXT PRIMARY KEY, input_id TEXT NOT NULL REFERENCES run_inputs(id),
+      task_id TEXT NOT NULL REFERENCES tasks(id), submitted_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS run_operations (
+      key TEXT PRIMARY KEY, operation TEXT NOT NULL, response TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS backtest_reports (
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL,
