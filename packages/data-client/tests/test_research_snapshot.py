@@ -53,6 +53,7 @@ def test_invalid_snapshot(tmp_path):
         {"schemaVersion": 2}, {"sessions": []}, {"sessions": [row, row]},
         {"sessions": [dict(row, status="suspended")]},
         {"sessions": [dict(row, bar=None)]},
+        {"sessions": [dict(row, bar=dict(row["bar"], volumeShares=1000.5))]},
         {"sessions": [dict(row, previousClose=float("inf"))]},
         {"sessions": [dict(row, corporateAction="unknown")]},
         {"benchmarkBars": sample["benchmarkBars"] * 2},

@@ -3,13 +3,15 @@
 from collections import deque
 from decimal import Decimal
 
+from .research import settled_notional
+
 
 def sell_order_pnls(trades):
     lots = deque()
     profits = []
     for trade in trades:
         quantity = trade["quantity"]
-        amount = Decimal(str(trade["price"])) * quantity
+        amount = settled_notional(trade["price"], quantity)
         fee = Decimal(str(trade["totalFees"]))
         if trade["side"] == "buy":
             lots.append((quantity, amount + fee))

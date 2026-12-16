@@ -39,6 +39,10 @@ def _money(value):
     return value.quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
 
 
+def settled_notional(price, quantity):
+    return _money(Decimal(str(price)) * quantity)
+
+
 def open_fill_price(open_price, tick, slippage, side):
     buy = side == OrderSide.Buy
     multiplier = 1 + slippage if buy else 1 - slippage
@@ -117,7 +121,7 @@ class _Context:
             return "no_previous_volume"
         if qty > self.remaining:
             return "participation_limit"
-        notional = _money(price * qty)
+        notional = settled_notional(price, qty)
         commission, tax = opening_fees(notional, self.rules, request.side)
         fees = commission + tax
         if buy:
@@ -129,6 +133,8 @@ class _Context:
         else:
             if qty > pos.available_qty:
                 return "insufficient_available_shares"
+            if self.cash + notional < fees:
+                return "insufficient_cash"
             self.cash += notional - fees
             pos.quantity -= qty
             pos.available_qty -= qty

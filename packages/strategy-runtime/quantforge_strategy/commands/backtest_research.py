@@ -32,6 +32,7 @@ def _rules(run):
     rules = ResearchRules(number("initialCash"), number("commissionRate"), number("minCommission"),
                           number("stampTaxRate"), number("slippageRate"), number("participationRate"))
     _require(rules.initial_cash > 0 and rules.slippage_rate < 1 and 0 < rules.participation_rate <= 1)
+    _require(rules.initial_cash == rules.initial_cash.quantize(Decimal(".01")))
     _require(rules.commission_rate <= 1 and rules.stamp_tax_rate <= 1)
     return rules
 
@@ -60,7 +61,7 @@ def _sessions(run, snapshot, long_period):
     _require(sum(s.bar is not None for s in sessions if s.date < start) >= long_period)
     _require(any(s.bar for s in sessions if s.date >= start))
     closes = {r["date"]: r["close"] for r in snapshot["benchmarkBars"]}
-    _require(all(s.date in closes for s in sessions if s.date >= start))
+    _require({s.date for s in sessions if s.date >= start} == {d for d in closes if start <= d <= end})
     return sessions, closes
 
 
