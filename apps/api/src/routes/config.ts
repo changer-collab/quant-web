@@ -8,7 +8,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { strategySyncService } from '../services/strategy-sync.js';
-import { ConfigHashConflictError } from '../services/config-service.js';
+import { ConfigHashConflictError, ConfigValidationError } from '../services/config-service.js';
 import type { ConfigSnapshot, StrategyCategory } from '../types.js';
 
 export async function configRoutes(app: FastifyInstance) {
@@ -24,7 +24,8 @@ export async function configRoutes(app: FastifyInstance) {
     const result = await app.configService.getOrDefault(
       meta.name,
       meta.version,
-      meta.category as StrategyCategory
+      meta.category as StrategyCategory,
+      meta
     );
 
     // result = { persisted: boolean, configSnapshot: ConfigSnapshot }
@@ -46,17 +47,17 @@ export async function configRoutes(app: FastifyInstance) {
     }
 
     let snapshot: ConfigSnapshot;
-    let expectedHash: string | undefined;
+    const expectedHash = body.expectedHash as string | undefined;
 
     if ('config' in body) {
-      // 旧 shape: { config, hash } — 封装为 ConfigSnapshot，不校验 expectedHash
+      // 旧 shape: { config, hash }，继续接受 config 字段
       snapshot = {
         strategy: req.params.name,
         schemaVersion: 1,
         strategyVersion: meta.version,
         category: (meta.category ?? 'non_factor') as StrategyCategory,
-        params: (body.config as Record<string, unknown>) ?? {},
-        hash: typeof body.hash === 'string' ? body.hash : '',
+        params: (body.config === undefined ? {} : body.config) as Record<string, unknown>,
+        hash: '',
         updatedAt: Date.now(),
       };
     } else {
@@ -69,16 +70,20 @@ export async function configRoutes(app: FastifyInstance) {
           (body.category as StrategyCategory) ??
           ((meta.category ?? 'non_factor') as StrategyCategory),
         subcategory: body.subcategory as string | undefined,
-        params: (body.params as Record<string, unknown>) ?? {},
+        params: (body.params === undefined ? {} : body.params) as Record<string, unknown>,
         hash: '',
         updatedAt: Date.now(),
       };
-      expectedHash = body.expectedHash as string | undefined;
     }
 
     try {
-      const savedSnapshot = await app.configService.save(snapshot, expectedHash);
-      return reply.code(201).send({ saved: true, configSnapshot: savedSnapshot });
+      const { unchanged, ...savedSnapshot } = await app.configService.save(
+        snapshot,
+        expectedHash,
+        meta,
+        'config' in body
+      );
+      return reply.code(unchanged ? 200 : 201).send({ saved: true, configSnapshot: savedSnapshot });
     } catch (err) {
       if (err instanceof ConfigHashConflictError) {
         return reply.code(409).send({
@@ -87,7 +92,7 @@ export async function configRoutes(app: FastifyInstance) {
           currentSnapshot: err.currentSnapshot,
         });
       }
-      if (err instanceof Error && err.message.startsWith('Invalid category')) {
+      if (err instanceof ConfigValidationError) {
         return reply.code(422).send({ error: err.message });
       }
       throw err;

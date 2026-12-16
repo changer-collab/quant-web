@@ -2,6 +2,7 @@ import { apiGet, apiDelete } from './client';
 
 /** API 返回的报告摘要（列表项） */
 export interface ApiReportSummary {
+  runId?: string;
   id: string;
   taskId: string;
   strategyName: string;

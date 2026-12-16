@@ -85,7 +85,6 @@ AGENTS.md 白名单允许 `factor-lab → data-client`，当前未实际依赖�
 ## 被依赖方向
 
 ```text
-packages/obsidian-sync（builders/factor.py、sync.py 使用）
 packages/strategy-runtime CLI（commands/factor_eval.py、commands/diagnostics/factor.py、commands/diagnostics/transitional.py 延迟导入）
 apps/worker（通过 PythonBridge 间接调用）
 ```

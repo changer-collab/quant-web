@@ -24,7 +24,7 @@
 - 因子 CRUD + 评估触发 + 批量计算（/api/factors）
 - 数据摘要查询（/api/data/instruments|bars|coverage|quality）
 - 任务服务通过 TaskService 接口解耦 Worker（SqliteTaskService 持久化实现）
-- 三层架构：Repository（Drizzle+SQL.js）→ Service（纯 TS，不依赖 Drizzle）→ Route（Fastify）
+- 三层架构：Repository（Drizzle+better-sqlite3）→ Service（纯 TS，不依赖 Drizzle）→ Route（Fastify）
 - StrategyConfigRepository：策略配置 CRUD + 透明配置历史记录
 - DiagnosticRepository：诊断结果 CRUD + 过期清理
 - StrategyConfigService / DiagnosticService：业务逻辑层，依赖 Repository 接口
@@ -74,3 +74,5 @@ API 只做 HTTP 入口和业务编排，不做：
 真实下单
 低延迟执行
 ```
+
+API 任务与报告、配置、研究记录共用当前工作目录下的 `data/api.db`（WAL）。首次启动只读迁移行情库任务。无租约的运行中任务与缺少冻结输入的待执行回测标为失败。

@@ -9,6 +9,7 @@ function rowToSummary(row: ReportRow): BacktestReportSummary {
   return {
     id: row.id,
     taskId: row.taskId,
+    runId: row.runId ?? undefined,
     strategyName: row.strategyName,
     symbol: row.symbol,
     timeframe: row.timeframe,
@@ -32,6 +33,12 @@ function rowToReport(row: ReportRow): BacktestReport {
 }
 
 export class ReportRepository {
+  saveResearch(runId: string, report: typeof backtestReports.$inferInsert) {
+    getApiDb()
+      .insert(backtestReports)
+      .values({ ...report, runId })
+      .run();
+  }
   async save(report: BacktestReport): Promise<void> {
     const db = getApiDb();
     const row = {

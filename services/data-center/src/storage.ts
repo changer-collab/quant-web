@@ -112,6 +112,14 @@ export {
   DataExporterImpl,
 } from './provider/index.js';
 
+export type {
+  ResearchBatch,
+  ResearchDataRepository,
+  ResearchRange,
+  ResearchRangeQuery,
+  ResearchSession,
+} from './research-data.js';
+
 // errors — 错误类型
 export {
   DataCenterError,

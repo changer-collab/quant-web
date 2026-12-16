@@ -73,7 +73,6 @@ $pyPackages = [ordered]@{
   'quantforge-ai'         = 'packages/ai-engine'
   'quantforge-algorithms' = 'packages/algorithms'
   'quantforge-loop'       = 'packages/loop-engine'
-  'quantforge-obsidian'   = 'packages/obsidian-sync'
   'quantforge-strategy'   = 'packages/strategy-runtime'
   'quantforge-strategies' = 'packages/strategies'
 }

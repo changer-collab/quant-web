@@ -77,7 +77,7 @@ cd packages/<相关包> && python -m pytest -v
 
 ```bash
 pnpm lint && pnpm test && pnpm build
-for pkg in strategy-runtime backtest-engine strategies data-client factor-lab ai-engine obsidian-sync; do
+for pkg in strategy-runtime backtest-engine strategies data-client factor-lab ai-engine; do
   (cd packages/$pkg && python -m pytest -v)
 done
 ```

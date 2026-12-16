@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useLanguage, usePageContent } from './hooks/useLanguage';
 import { useResearchWorkflow } from './hooks/useResearchWorkflow';
 import {
@@ -8,15 +8,16 @@ import {
 } from './hooks/useStrategies';
 import { useTasks } from './hooks/useTasks';
 import { ErrorBoundary } from './components/error-boundary';
-import { ReportSummary } from './components/report-summary';
+import { PersistedReport } from './components/persisted-report';
 import { LanguageSettings } from './components/settings';
 import { ActivityFeed } from './components/activity-feed';
 import { StrategyPage } from './components/strategy-page';
-import { WorkspacePage } from './components/workspace-page';
+import { RunWorkspace, RunPage, RunHistory } from './components/run-workspace';
 import { ExperimentTable } from './components/experiment-table';
 import { BacktestHistory } from './components/backtest-history';
 import { DataCoveragePanel } from './components/data-coverage';
 import { JobList } from './components/jobs';
+import { labels } from './data/run-copy';
 import { ResearchPage } from './components/research-page';
 import { followLink, hrefFor, type ResearchLocation } from './navigation';
 import type { ApiTask } from './api/tasks';
@@ -26,14 +27,14 @@ import nav from './styles/nav.module.css';
 import hero from './styles/hero.module.css';
 import './styles/tokens.css';
 
-const FullReport = lazy(() =>
-  import('./components/report').then((module) => ({ default: module.FullReport }))
-);
-
 export default function App() {
-  const { language, handleLanguageChange, navItems, ui, researchCopy, reportUiCopy } =
-    useLanguage();
-  const { strategies, loading: strategiesLoading, error: strategiesError } = useStrategies();
+  const { language, handleLanguageChange, navItems, ui, researchCopy } = useLanguage();
+  const {
+    strategies,
+    loading: strategiesLoading,
+    error: strategiesError,
+    reload: reloadStrategies,
+  } = useStrategies();
   const { tasks: apiTasks, loading: tasksLoading, error: tasksError } = useTasks();
   const {
     state,
@@ -42,13 +43,8 @@ export default function App() {
     reportList,
     reportDetail,
     taskDetail,
-    activeReport,
-    activeBacktestReport,
-    reportOptions,
     reportJobIds,
-    registerBacktestResult,
     handleViewReport,
-    handleSwitchBacktestReport,
   } = useResearchWorkflow(language);
   const workspaceEntryStrategy =
     location.page === 'workspace'
@@ -92,10 +88,7 @@ export default function App() {
     };
   }, [apiTasks, strategies, taskDetail.data]);
 
-  const isGeneratedReportPage = state.activePage === 'backtest' && Boolean(activeReport);
-  const pageTitle = isGeneratedReportPage && activeReport ? activeReport.title : activePage.title;
-  const pageStatus = activeReport?.status;
-
+  const pageTitle = reportDetail.data?.strategyName ?? activePage.title;
   return (
     <ErrorBoundary>
       <div id="app" className={`${layout.shell} ${layout.pageTransition}`} key={state.activePage}>
@@ -145,7 +138,6 @@ export default function App() {
                   );
                 })}
             </nav>
-            {pageStatus && <div className={layout.topbarStatus}>{pageStatus}</div>}
           </header>
           <section className={hero.hero}>
             <div>
@@ -159,21 +151,8 @@ export default function App() {
           )}
           <section className={layout.contentGrid}>
             <div className={layout.primaryColumn}>
-              {isGeneratedReportPage && activeReport ? (
-                activeBacktestReport ? (
-                  <Suspense fallback={<ReportSummary report={activeReport} ui={ui} />}>
-                    <FullReport
-                      report={activeBacktestReport}
-                      ui={reportUiCopy}
-                      allReports={reportOptions}
-                      onSwitchReport={handleSwitchBacktestReport}
-                    />
-                  </Suspense>
-                ) : (
-                  <>
-                    <ReportSummary report={activeReport} ui={ui} />
-                  </>
-                )
+              {reportDetail.data ? (
+                <PersistedReport report={reportDetail.data} language={language} />
               ) : (
                 <>
                   {location.page === 'workspace' && (
@@ -189,19 +168,13 @@ export default function App() {
                         ) : !canEnterWorkspace(workspaceEntryStrategy) ? (
                           <p>{workspaceUnavailableReason(workspaceEntryStrategy, ui)}</p>
                         ) : (
-                          <WorkspacePage
+                          <RunWorkspace
                             key={workspaceEntryStrategy.id}
                             strategy={workspaceEntryStrategy}
-                            allowTaskSubmission={false}
-                            onBack={() => navigate({ page: 'strategy' })}
                             language={language}
                             ui={ui}
-                            onBacktestComplete={(result) =>
-                              registerBacktestResult({
-                                ...result,
-                                strategy: workspaceEntryStrategy,
-                              })
-                            }
+                            navigate={navigate}
+                            runId={location.runId}
                           />
                         ))}
                     </>
@@ -226,13 +199,14 @@ export default function App() {
                     (location.reportId ? (
                       <p>{detailMessage(reportDetail)}</p>
                     ) : location.runId ? (
-                      <p>{ui.navigation.runUnavailable}</p>
+                      <RunPage language={language} navigate={navigate} runId={location.runId} />
                     ) : reportList.loading ? (
                       <p>{ui.navigation.loading}</p>
                     ) : reportList.error ? (
                       <p>{ui.navigation.loadError}</p>
                     ) : (
                       <>
+                        <RunHistory language={language} />
                         <BacktestHistory
                           reports={reportList.data ?? []}
                           navigate={navigate}
@@ -246,12 +220,22 @@ export default function App() {
                   {location.page === 'jobs' &&
                     (location.taskId ? (
                       activeJob ? (
-                        <JobList
-                          jobs={[activeJob]}
-                          onViewReport={handleViewReport}
-                          reportJobIds={reportJobIds}
-                          ui={ui}
-                        />
+                        <>
+                          {taskDetail.data?.runId && (
+                            <RunPage
+                              language={language}
+                              navigate={navigate}
+                              runId={taskDetail.data.runId}
+                              taskId={location.taskId}
+                            />
+                          )}
+                          <JobList
+                            jobs={[activeJob]}
+                            onViewReport={handleViewReport}
+                            reportJobIds={reportJobIds}
+                            ui={ui}
+                          />
+                        </>
                       ) : (
                         <p>{detailMessage(taskDetail)}</p>
                       )
@@ -270,7 +254,23 @@ export default function App() {
                         ui={ui}
                       />
                     ))}
-                  {location.page === 'research' && <ResearchPage copy={researchCopy} />}
+                  {location.page === 'research' &&
+                    (strategiesError ? (
+                      <button onClick={reloadStrategies}>
+                        {ui.navigation.loadError} · {labels(language).retry}
+                      </button>
+                    ) : strategiesLoading ? (
+                      <p>{ui.navigation.loading}</p>
+                    ) : (
+                      <ResearchPage
+                        key={location.strategyId}
+                        copy={researchCopy}
+                        language={language}
+                        strategies={strategies}
+                        strategyId={location.strategyId}
+                        onFilter={(strategyId) => navigate({ page: 'research', strategyId })}
+                      />
+                    ))}
                 </>
               )}
             </div>

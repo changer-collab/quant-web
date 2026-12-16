@@ -150,7 +150,15 @@ function camelToSnakeMeta(camel: Record<string, unknown>): PythonStrategyMeta {
 
 export function resolveStrategyCapability(meta: PythonStrategyMeta): StrategyCapability {
   const declaration = meta.capability;
-  if (!declaration) {
+  if (
+    !declaration ||
+    !['standalone', 'selector', 'timing', 'position'].includes(declaration.role) ||
+    typeof declaration.canBacktest !== 'boolean' ||
+    !Array.isArray(declaration.markets) ||
+    !declaration.markets.every((market) => market === 'CN_A') ||
+    !Array.isArray(declaration.timeframes) ||
+    !declaration.timeframes.every((timeframe) => timeframe === '1d')
+  ) {
     return {
       role: 'standalone',
       canBacktest: false,
@@ -217,7 +225,7 @@ class StrategySyncService {
    */
   private async _callCLI(request: Record<string, unknown>): Promise<CLIResult> {
     return new Promise<CLIResult>((resolve, reject) => {
-      const proc = spawn(process.env.PYTHON_PATH ?? 'python', ['-m', 'quantforge_strategy'], {
+      const proc = spawn(process.env.PYTHON_PATH || 'python', ['-m', 'quantforge_strategy'], {
         stdio: ['pipe', 'pipe', 'pipe'],
         cwd: resolveProjectRoot(),
         env: {

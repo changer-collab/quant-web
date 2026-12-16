@@ -2,6 +2,7 @@ import { sqliteTable, text, integer, real, index } from 'drizzle-orm/sqlite-core
 
 /** 回测报告表 */
 export const backtestReports = sqliteTable('backtest_reports', {
+  runId: text('run_id').unique(),
   id: text('id').primaryKey(),
   taskId: text('task_id').notNull(),
   strategyName: text('strategy_name').notNull(),
@@ -11,12 +12,12 @@ export const backtestReports = sqliteTable('backtest_reports', {
   endTime: integer('end_time'),
   createdAt: integer('created_at').notNull(),
   // 核心指标
-  totalReturn: real('total_return').notNull(),
-  annualizedReturn: real('annualized_return').notNull(),
-  sharpeRatio: real('sharpe_ratio').notNull(),
-  maxDrawdown: real('max_drawdown').notNull(),
-  winRate: real('win_rate').notNull(),
-  totalTrades: integer('total_trades').notNull(),
+  totalReturn: real('total_return'),
+  annualizedReturn: real('annualized_return'),
+  sharpeRatio: real('sharpe_ratio'),
+  maxDrawdown: real('max_drawdown'),
+  winRate: real('win_rate'),
+  totalTrades: integer('total_trades'),
   // 完整报告数据（JSON 序列化）
   reportData: text('report_data').notNull(),
 });
@@ -42,6 +43,7 @@ export const factorEvaluations = sqliteTable('factor_evaluations', {
 
 /** 策略配置表 */
 export const strategyConfigs = sqliteTable('strategy_configs', {
+  strategyVersion: text('strategy_version'),
   strategy: text('strategy').primaryKey(),
   configJson: text('config_json').notNull(),
   hash: text('hash').notNull(),
@@ -122,3 +124,24 @@ export const researchEventSessionIdx = index('idx_research_events_session').on(
 export const researchEventOccurredIdx = index('idx_research_events_occurred').on(
   researchEvents.occurredAt
 );
+
+export const tasks = sqliteTable('tasks', {
+  id: text('id').primaryKey(),
+  type: text('type').notNull(),
+  status: text('status').notNull(),
+  payload: text('payload').notNull(), // JSON
+  submittedAt: integer('submitted_at').notNull(),
+  startedAt: integer('started_at'),
+  completedAt: integer('completed_at'),
+  result: text('result'), // JSON
+  error: text('error'),
+  progress: integer('progress'),
+  lines: text('lines'), // JSON array
+  runId: text('run_id'),
+  leaseToken: text('lease_token'),
+  leaseUntil: integer('lease_until'),
+});
+export const runInputs = sqliteTable('run_inputs', {
+  id: text('id').primaryKey(),
+  input: text('input_json', { mode: 'json' }).$type<import('../types.js').RunInput>().notNull(),
+});

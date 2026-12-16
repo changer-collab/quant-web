@@ -113,7 +113,7 @@ function createMockProcessorRegistry(): Map<TaskType, ResultProcessor> {
 }
 
 describe('Task Routes', () => {
-  it('POST /api/tasks 提交回测任务返回 202', async () => {
+  it('POST /api/tasks 旧入口拒绝回测', async () => {
     const app = await buildApp({
       dataCenter: createMockDataCenter(),
       taskService: new InMemoryTaskService(),
@@ -127,9 +127,8 @@ describe('Task Routes', () => {
         payload: { strategy: 'dual-ma', configSnapshot: { strategy: 'dual-ma', params: {} } },
       },
     });
-    expect(res.statusCode).toBe(202);
-    expect(res.json()).toHaveProperty('id');
-    expect(res.json().status).toBe('pending');
+    expect(res.statusCode).toBe(422);
+    expect(res.json().code).toBe('PREFLIGHT_REQUIRED');
 
     await app.close();
   });
@@ -144,7 +143,7 @@ describe('Task Routes', () => {
       method: 'POST',
       url: '/api/tasks',
       payload: {
-        type: 'backtest',
+        type: 'collect',
         payload: {
           strategy: 'test-strategy',
           configSnapshot: { strategy: 'test-strategy', params: {} },
@@ -251,7 +250,7 @@ describe('Task Routes', () => {
       method: 'POST',
       url: '/api/tasks',
       payload: {
-        type: 'backtest',
+        type: 'collect',
         payload: { strategy: 'dual-ma', configSnapshot: { strategy: 'dual-ma', params: {} } },
       },
     });

@@ -1,11 +1,17 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { ResearchCandidate, ResearchEvent, ResearchSessionDetail } from '../api/research';
 import { useResearchSessions } from '../hooks/useResearchSessions';
-import type { ResearchCopy } from '../appData';
+import { hrefFor } from '../navigation';
+import { labels } from '../data/run-copy';
+import type { StrategyRow, LanguageCode, ResearchCopy } from '../appData';
 import styles from '../styles/research-page.module.css';
 
 interface ResearchPageProps {
   copy: ResearchCopy;
+  strategies?: Pick<StrategyRow, 'id' | 'name'>[];
+  strategyId?: string;
+  language?: LanguageCode;
+  onFilter?: (id: string) => void;
 }
 
 const candidateFields: Array<keyof ResearchCandidate> = [
@@ -29,11 +35,39 @@ function getEventSummary(event: ResearchEvent): string {
   return event.eventType;
 }
 
-export function ResearchPage({ copy }: ResearchPageProps) {
-  const { sessions, unassignedEvents, loading, getDetail, save, finish, addIdea, exclude, assign } =
-    useResearchSessions();
+export function ResearchPage({
+  copy,
+  strategies = [],
+  strategyId,
+  language = 'zh',
+  onFilter,
+}: ResearchPageProps) {
+  const {
+    sessions: allSessions,
+    loadError,
+    retry,
+    unassignedEvents,
+    loading,
+    getDetail,
+    save,
+    finish,
+    addIdea,
+    exclude,
+    assign,
+  } = useResearchSessions();
   const [selected, setSelected] = useState<ResearchSessionDetail | null>(null);
-  const [strategy, setStrategy] = useState('');
+  const c = labels(language);
+  const sessions = strategyId
+    ? allSessions.filter((item) => item.strategy === strategyId)
+    : allSessions;
+  const options = strategies.map((item) => (
+    <option key={item.id} value={item.id}>
+      {item.name} · {item.id}
+    </option>
+  ));
+  const [strategy, setStrategy] = useState(
+    strategies.some((item) => item.id === strategyId) ? (strategyId ?? '') : ''
+  );
   const [idea, setIdea] = useState('');
   const [error, setError] = useState('');
 
@@ -49,7 +83,7 @@ export function ResearchPage({ copy }: ResearchPageProps) {
     [copy.saveFailed, getDetail]
   );
 
-  const labels = useMemo(
+  const fieldLabels = useMemo(
     () => ({
       goal: copy.goal,
       initialHypothesis: copy.initialHypothesis,
@@ -138,12 +172,25 @@ export function ResearchPage({ copy }: ResearchPageProps) {
     );
   }
 
-  if (loading) return <p className={styles.empty}>{copy.empty}</p>;
+  if (loading) return <p className={styles.empty}>{c.loading}</p>;
+  if (loadError)
+    return (
+      <button onClick={retry}>
+        {c.failed} · {c.retry}
+      </button>
+    );
 
   return (
     <div className={styles.layout}>
       <section className={styles.sessions}>
         <h2>{copy.sessions}</h2>
+        <label>
+          {c.filter}
+          <select value={strategyId ?? ''} onChange={(e) => onFilter?.(e.target.value)}>
+            <option value="">—</option>
+            {options}
+          </select>
+        </label>
         {sessions.length === 0 ? <p className={styles.empty}>{copy.empty}</p> : null}
         {sessions.map((session) => (
           <button
@@ -153,13 +200,18 @@ export function ResearchPage({ copy }: ResearchPageProps) {
             type="button"
           >
             <strong>{session.title}</strong>
-            <small>{session.status}</small>
+            <small>
+              {session.strategy} · {session.status}
+            </small>
           </button>
         ))}
         <h3>{copy.addInspiration}</h3>
         <label>
           {copy.strategy}
-          <input onChange={(event) => setStrategy(event.target.value)} value={strategy} />
+          <select onChange={(event) => setStrategy(event.target.value)} value={strategy}>
+            <option value="">—</option>
+            {options}
+          </select>
         </label>
         <label>
           {copy.inspiration}
@@ -173,6 +225,17 @@ export function ResearchPage({ copy }: ResearchPageProps) {
           {unassignedEvents.map((event) => (
             <li key={event.id}>
               <span>{getEventSummary(event)}</span>
+              {typeof event.payload.runId === 'string' && event.payload.runId && (
+                <a href={hrefFor({ page: 'backtest', runId: event.payload.runId })}>{c.run}</a>
+              )}
+              {typeof event.payload.taskId === 'string' && event.payload.taskId && (
+                <a href={hrefFor({ page: 'jobs', taskId: event.payload.taskId })}>{c.task}</a>
+              )}
+              {typeof event.payload.reportId === 'string' && event.payload.reportId && (
+                <a href={hrefFor({ page: 'backtest', reportId: event.payload.reportId })}>
+                  {c.report}
+                </a>
+              )}
               {candidateEditable ? (
                 <button onClick={() => void handleAssign(event.id)} type="button">
                   {copy.assign}
@@ -203,7 +266,7 @@ export function ResearchPage({ copy }: ResearchPageProps) {
             <h2>{copy.candidate}</h2>
             {candidateFields.map((field) => (
               <label key={field}>
-                {labels[field]}
+                {fieldLabels[field]}
                 <textarea
                   disabled={!candidateEditable}
                   onChange={(event) => updateCandidate(field, event.target.value)}
@@ -228,6 +291,17 @@ export function ResearchPage({ copy }: ResearchPageProps) {
               {selected.events.map((event) => (
                 <li key={event.id}>
                   <span>{getEventSummary(event)}</span>
+                  {typeof event.payload.runId === 'string' && event.payload.runId && (
+                    <a href={hrefFor({ page: 'backtest', runId: event.payload.runId })}>{c.run}</a>
+                  )}
+                  {typeof event.payload.taskId === 'string' && event.payload.taskId && (
+                    <a href={hrefFor({ page: 'jobs', taskId: event.payload.taskId })}>{c.task}</a>
+                  )}
+                  {typeof event.payload.reportId === 'string' && event.payload.reportId && (
+                    <a href={hrefFor({ page: 'backtest', reportId: event.payload.reportId })}>
+                      {c.report}
+                    </a>
+                  )}
                   {candidateEditable ? (
                     <button onClick={() => void handleExclude(event.id)} type="button">
                       {copy.exclude}

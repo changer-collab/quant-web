@@ -46,6 +46,11 @@ def _run_backtest(params: dict) -> dict:
     return run_backtest(params, emit=emit)
 
 
+def _run_backtest_research(params: dict) -> dict:
+    from .commands.backtest_research import run_backtest_research
+    return run_backtest_research(params, emit=emit)
+
+
 def _run_factor_eval(params: dict) -> dict:
     from .commands.factor_eval import run_factor_eval
     return run_factor_eval(params, emit=emit)
@@ -61,9 +66,6 @@ def _run_analyze(params: dict) -> dict:
     return run_analyze(params, emit=emit)
 
 
-def _run_sync_backtest(params: dict) -> dict:
-    from .commands.sync_backtest import run_sync_backtest
-    return run_sync_backtest(params, emit=emit)
 
 
 def _run_diagnostics(params: dict) -> dict:
@@ -82,11 +84,11 @@ def _run_list_models(params: dict) -> dict:
 
 
 _COMMANDS = {
+    "backtestResearch": _run_backtest_research,
     "backtest": _run_backtest,
     "factorEval": _run_factor_eval,
     "aiTrain": _run_ai_train,
     "analyze": _run_analyze,
-    "syncBacktest": _run_sync_backtest,
     "diagnostics": _run_diagnostics,
     "listStrategies": _run_list_strategies,
     "listModels": _run_list_models,
