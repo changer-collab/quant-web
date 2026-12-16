@@ -45,7 +45,21 @@ export type ResearchBatch = {
   nextWatermark: number;
 };
 
+export type SyncAttempt = {
+  status: 'failed' | 'success';
+  attemptedAt: number;
+  lastCommittedDate: string | null;
+  failedDate: string | null;
+  errorCode: string | null;
+};
 export interface ResearchDataRepository {
+  recordSyncAttempt(source: string, exchange: string, result: SyncAttempt): void;
+  getSyncAttempt(source: string, exchange: string): SyncAttempt | null;
+  listResearchInstruments(): Array<{
+    symbol: string;
+    exchange: ResearchRange['exchange'];
+    timeframes: ['1d'];
+  }>;
   readResearchRange(query: ResearchRangeQuery): ResearchRange;
   commitResearchBatch(batch: ResearchBatch): void;
 }

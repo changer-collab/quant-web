@@ -407,3 +407,13 @@ export const externalRecords = sqliteTable(
     index('idx_ext_ts').on(table.timestamp),
   ]
 );
+
+export const researchSyncStatus = sqliteTable(
+  'research_sync_status',
+  {
+    source: text('source').notNull(),
+    exchange: text('exchange').notNull(),
+    payload: text('payload').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.source, t.exchange] })]
+);

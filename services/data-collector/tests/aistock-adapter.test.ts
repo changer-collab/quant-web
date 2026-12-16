@@ -91,3 +91,18 @@ test.each([[], ['2026-02-30'], [session.date]])('invalid calendar %#', async (..
     code: 'INVALID_CALENDAR',
   });
 });
+test('redacts request failure, non-JSON and business errors', async () => {
+  fetcher
+    .mockRejectedValueOnce(new Error('private'))
+    .mockResolvedValueOnce(new Response('private'))
+    .mockResolvedValueOnce(Response.json({ code: 500, message: 'private' }));
+  for (let i = 0; i < 3; i++)
+    await expect(adapter.fetchCalendar({ exchange: 'SSE', year: 2026 })).rejects.toMatchObject({
+      message: 'UPSTREAM_UNAVAILABLE',
+    });
+});
+test('unverified benchmark', async () => {
+  await expect(
+    read({ ...daily, benchmark: { ...daily.benchmark, evidenceRef: ' ' } })
+  ).rejects.toMatchObject({ code: 'UNVERIFIED_EVIDENCE' });
+});

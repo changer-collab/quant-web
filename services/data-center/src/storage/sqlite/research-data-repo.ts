@@ -1,4 +1,5 @@
 import type {
+  SyncAttempt,
   ResearchBatch,
   ResearchDataRepository,
   ResearchRange,
@@ -54,6 +55,38 @@ function validSession(session: ResearchSession): boolean {
 export class SqliteResearchDataRepository implements ResearchDataRepository {
   constructor(private readonly db: SqliteContext['raw']) {}
 
+  recordSyncAttempt(source: string, exchange: string, result: SyncAttempt) {
+    this.db
+      .prepare(
+        'INSERT INTO research_sync_status(source,exchange,payload) VALUES(?,?,?) ON CONFLICT(source,exchange) DO UPDATE SET payload=excluded.payload'
+      )
+      .run(source, exchange, JSON.stringify(result));
+  }
+  getSyncAttempt(source: string, exchange: string): SyncAttempt | null {
+    const row = this.db
+      .prepare<
+        [string, string],
+        { payload: string }
+      >('SELECT payload FROM research_sync_status WHERE source=? AND exchange=?')
+      .get(source, exchange);
+    return row ? JSON.parse(row.payload) : null;
+  }
+  listResearchInstruments() {
+    const rows = this.db
+      .prepare<[string], { symbol: string; exchange: ResearchRange['exchange'] }>(
+        `SELECT DISTINCT symbol,exchange FROM research_sessions WHERE source=?
+AND json_extract(payload,'$.status')='trading' AND json_extract(payload,'$.corporateAction')='none'
+AND trim(json_extract(payload,'$.evidenceRef'))!=''
+AND json_extract(payload,'$.bar.low')>0
+AND json_extract(payload,'$.bar.open') BETWEEN json_extract(payload,'$.bar.low') AND json_extract(payload,'$.bar.high')
+AND json_extract(payload,'$.bar.close') BETWEEN json_extract(payload,'$.bar.low') AND json_extract(payload,'$.bar.high')
+AND json_extract(payload,'$.bar.turnoverYuan')>=0 AND json_extract(payload,'$.bar.volumeShares')>=0
+AND json_type(payload,'$.bar.volumeShares')='integer'
+ORDER BY symbol`
+      )
+      .all(SOURCE);
+    return rows.map((row) => ({ ...row, timeframes: ['1d'] as ['1d'] }));
+  }
   readResearchRange(query: ResearchRangeQuery): ResearchRange {
     const { symbol, benchmark, startDate, endDate, warmupBars } = query;
     const exchange = exchangeOf(symbol);

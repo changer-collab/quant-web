@@ -228,6 +228,10 @@ CREATE TABLE IF NOT EXISTS order_records (
 );
 CREATE INDEX IF NOT EXISTS idx_orderrec_symbol ON order_records(symbol, timestamp);
 
+CREATE TABLE IF NOT EXISTS research_sync_status (
+source TEXT NOT NULL, exchange TEXT NOT NULL, payload TEXT NOT NULL,
+PRIMARY KEY(source,exchange)
+);
 CREATE TABLE IF NOT EXISTS research_sessions (
   source TEXT NOT NULL, symbol TEXT NOT NULL, date TEXT NOT NULL,
   exchange TEXT NOT NULL, payload TEXT NOT NULL,
