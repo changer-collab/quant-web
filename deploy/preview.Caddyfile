@@ -1,0 +1,49 @@
+{
+	admin off
+	auto_https off
+}
+
+# The public HTTPS proxy forwards to this loopback listener.
+:{$QF_PREVIEW_PORT:10988} {
+	bind 127.0.0.1
+
+	@internal path /api/internal /api/internal/*
+	@api path /api /api/*
+	@demo {
+		method GET HEAD
+		path /demo /demo/ /demo/report.html /demo/demo.css
+	}
+
+	route {
+		respond @internal 404
+
+		handle @demo {
+			header {
+				Content-Security-Policy "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+				Referrer-Policy no-referrer
+				X-Content-Type-Options nosniff
+			}
+			root * "{$QF_PREVIEW_DEMO_ROOT:apps/web/dist}"
+			file_server
+		}
+
+		handle {
+			route {
+				basic_auth {
+					{$QF_PREVIEW_USER:quantforge-preview} {$QF_PREVIEW_PASSWORD_HASH}
+				}
+
+				handle @api {
+					reverse_proxy {$QF_PREVIEW_API:127.0.0.1:3002}
+				}
+
+				# Keep the SPA rewrite in the UI handler so it cannot consume API requests.
+				handle {
+					root * "{$QF_PREVIEW_WEB_ROOT:apps/web/dist}"
+					try_files {path} /index.html
+					file_server
+				}
+			}
+		}
+	}
+}
