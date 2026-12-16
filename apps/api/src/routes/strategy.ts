@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { strategySyncService } from '../services/strategy-sync.js';
+import { resolveStrategyCapability, strategySyncService } from '../services/strategy-sync.js';
 import type { StrategyCategory, StrategySubcategory } from '../types.js';
 import { configRoutes } from './config.js';
 import { previewRoutes } from './preview.js';
@@ -59,6 +59,8 @@ function mapMeta(m: Awaited<ReturnType<typeof strategySyncService.syncFromPython
     })),
     version: m.version,
     kind: m.kind,
+    modes: m.modes,
+    capability: resolveStrategyCapability(m),
     backtestable: m.backtestable,
     category: m.category ?? 'non_factor',
     subcategory: m.subcategory ?? null,
@@ -78,10 +80,7 @@ export async function strategyRoutes(app: FastifyInstance) {
     const strategies = await strategySyncService.syncFromPython();
     const meta = strategies.find((m) => m.name === req.params.name);
     if (!meta) return reply.code(404).send({ error: 'Strategy not found' });
-    return {
-      ...mapMeta(meta),
-      modes: meta.modes,
-    };
+    return mapMeta(meta);
   });
 
   // ── 策略配置 CRUD（挂载 GET/PUT /:name/config） ──

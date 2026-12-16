@@ -351,3 +351,62 @@ describe('Strategy Routes', () => {
     await app.close();
   });
 });
+
+it('reports first-release capabilities independently of research classification', async () => {
+  const releaseDeclaration = {
+    role: 'standalone',
+    canBacktest: true,
+    canDiagnose: true,
+    markets: ['CN_A'],
+    timeframes: ['1d'],
+  } as const;
+  const base = {
+    description: '',
+    params: [],
+    version: '0.1.0',
+    modes: ['traditional'],
+    kind: 'timing',
+    category: 'non_factor',
+    subcategory: 'trend_cta',
+    backtestable: true,
+    capability: { ...releaseDeclaration, markets: ['CN_A'], timeframes: ['1d'] },
+  } satisfies Awaited<ReturnType<typeof strategySyncService.syncFromPython>>[number];
+  vi.spyOn(strategySyncService, 'syncFromPython').mockResolvedValue([
+    { ...base, name: 'dual_ma' },
+    { ...base, name: 'rsi' },
+    {
+      ...base,
+      name: 'momentum_selector',
+      kind: 'selector',
+      category: 'factor_based',
+      subcategory: 'linear_multi_factor',
+      capability: { ...base.capability, role: 'selector' },
+    },
+    { ...base, name: 'legacy', capability: undefined },
+  ]);
+
+  const app = await buildApp({
+    dataCenter: createMockDataCenter(),
+    taskService: new InMemoryTaskService(),
+  });
+  try {
+    const list = await app.inject({ method: 'GET', url: '/api/strategies' });
+    expect(list.statusCode).toBe(200);
+    expect(list.json()).toMatchObject([
+      {
+        name: 'dual_ma', kind: 'timing', modes: ['traditional'],
+        capability: { ...releaseDeclaration, canDiagnose: false },
+      },
+      { name: 'rsi', capability: { role: 'standalone', canBacktest: false, unavailableReason: 'NOT_RELEASED' } },
+      {
+        name: 'momentum_selector', workflowReady: true,
+        capability: { role: 'selector', canBacktest: false, unavailableReason: 'COMPONENT_ONLY' },
+      },
+      { name: 'legacy', capability: { canBacktest: false, unavailableReason: 'CAPABILITY_UNAVAILABLE' } },
+    ]);
+    const detail = await app.inject({ method: 'GET', url: '/api/strategies/dual_ma' });
+    expect(detail.json()).toEqual(list.json()[0]);
+  } finally {
+    await app.close();
+  }
+});

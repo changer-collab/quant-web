@@ -224,3 +224,21 @@ describe('StrategySyncService - stdin error', () => {
     expect(originalSpawn).toBe(spawn);
   });
 });
+
+it('preserves the Python strategy role and metadata', () => {
+  const capability = {
+    role: 'selector',
+    canBacktest: false,
+    canDiagnose: false,
+    markets: [],
+    timeframes: [],
+  };
+  const meta = camelToSnakeMeta({
+    name: 'momentum_selector',
+    kind: 'selector',
+    modes: ['traditional'],
+    capability,
+  });
+
+  expect(meta).toMatchObject({ kind: 'selector', modes: ['traditional'], capability });
+});

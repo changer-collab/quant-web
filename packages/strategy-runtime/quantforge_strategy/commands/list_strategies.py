@@ -8,6 +8,12 @@
 
 from __future__ import annotations
 
+from ..composite import CompositeStrategy
+from ..selectors import SelectorStrategy
+from ..sizers import PositionStrategy
+from ..strategy import Strategy
+from ..timers import TimingStrategy
+
 # canonical 分类集合（与 API types.ts StrategyCategory union 和
 # StrategySubcategory union 严格对齐，不产生第二个真相来源）
 _CANONICAL_CATEGORIES = {"factor_based", "non_factor", "transitional"}
@@ -64,6 +70,18 @@ def _camelize_params(params: list) -> list[dict]:
     return result
 
 
+def _strategy_role(instance: object) -> str:
+    if isinstance(instance, (Strategy, CompositeStrategy)):
+        return "standalone"
+    if isinstance(instance, SelectorStrategy):
+        return "selector"
+    if isinstance(instance, TimingStrategy):
+        return "timing"
+    if isinstance(instance, PositionStrategy):
+        return "position"
+    raise TypeError(type(instance).__name__)
+
+
 def run_list_strategies(params: dict, emit=None) -> dict:
     """列出所有注册策略的元数据列表
 
@@ -99,6 +117,8 @@ def run_list_strategies(params: dict, emit=None) -> dict:
 
         backtestable = callable(getattr(instance, "on_bar", None))
 
+        role = _strategy_role(instance)
+        declaration = meta.capability
         strategies.append({
             "name": meta.name,
             "category": cat,
@@ -107,6 +127,15 @@ def run_list_strategies(params: dict, emit=None) -> dict:
             "description": meta.description,
             "workflowReady": workflow_ready,
             "backtestable": backtestable,
+            "kind": meta.kind.value,
+            "modes": [mode.value for mode in meta.modes],
+            "capability": {
+                "role": role,
+                "canBacktest": role == "standalone" and declaration.can_backtest,
+                "canDiagnose": declaration.can_diagnose,
+                "markets": list(declaration.markets),
+                "timeframes": list(declaration.timeframes),
+            },
             "params": _camelize_params(meta.params),
         })
 
