@@ -103,11 +103,20 @@ export default function App() {
           <nav aria-label={ui.navAriaLabel} className={nav.navList}>
             {navItems
               .filter((item) => item.id === 'dashboard' || item.id === 'settings')
-              .map((item) => (
-                <div key={item.id}>
-                  {link({ page: item.id as 'dashboard' | 'settings' }, item.label)}
-                </div>
-              ))}
+              .map((item) => {
+                const target = { page: item.id as 'dashboard' | 'settings' };
+                return (
+                  <a
+                    className={`${nav.navItem} ${item.id === state.activePage ? nav.navItemActive : ''}`}
+                    aria-current={item.id === state.activePage ? 'page' : undefined}
+                    key={item.id}
+                    href={hrefFor(target)}
+                    onClick={(event) => followLink(event, () => navigate(target))}
+                  >
+                    <span className={nav.navLabel}>{item.label}</span>
+                  </a>
+                );
+              })}
           </nav>
         </aside>
         <main className={layout.mainShell}>

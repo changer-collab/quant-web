@@ -1,21 +1,32 @@
 .layout {
-  display: grid;
-  grid-template-columns: minmax(220px, 0.7fr) minmax(0, 1.3fr);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 16px;
 }
 .sessions,
 .detail {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   align-content: start;
+  min-width: 0;
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
+  overflow-wrap: anywhere;
+}
+.sessions {
+  flex: 7 1 220px;
+}
+.detail {
+  flex: 13 1 350px;
 }
 .session,
 .sessionActive {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   text-align: left;
   padding: 10px;
@@ -32,20 +43,22 @@
   display: grid;
   gap: 6px;
 }
-.sessions input,
+.sessions select,
 .sessions textarea,
 .detail input,
 .detail textarea {
   width: 100%;
+  min-width: 0;
   box-sizing: border-box;
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 8px;
   font: inherit;
   color: inherit;
-  background: transparent;
+  background: var(--panel-2);
 }
-textarea {
+.sessions textarea,
+.detail textarea {
   min-height: 72px;
   resize: vertical;
 }
@@ -57,11 +70,19 @@ textarea {
 }
 .timeline li {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.timeline li > span {
+  flex: 1 1 10rem;
+  min-width: 0;
+  white-space: pre-wrap;
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   gap: 8px;
 }
 .empty,
@@ -71,9 +92,4 @@ textarea {
 }
 .error {
   color: var(--red);
-}
-@media (max-width: 900px) {
-  .layout {
-    grid-template-columns: 1fr;
-  }
 }

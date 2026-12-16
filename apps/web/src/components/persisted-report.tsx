@@ -31,13 +31,18 @@ function EquityChart({
   return (
     <figure>
       <figcaption className={s.row}>
-        <strong style={{ color: '#155da1' }}>{c.curve}</strong>
-        {benchmark.length > 0 && <span style={{ color: '#b75e12' }}>{c.benchmark}</span>}{' '}
+        <strong className={s.chartLegend}>{c.curve}</strong>
+        {benchmark.length > 0 && <span className={s.chartBenchmark}>{c.benchmark}</span>}{' '}
         {min.toLocaleString(language)} – {max.toLocaleString(language)}
       </figcaption>
       <svg viewBox="0 0 800 190" role="img" aria-label={c.curve}>
-        <polyline points={path(benchmark)} stroke="#b75e12" strokeWidth="2" fill="none" />
-        <polyline points={path(equity)} stroke="#155da1" strokeWidth="2.5" fill="none" />
+        <polyline
+          className={s.benchmarkLine}
+          points={path(benchmark)}
+          strokeWidth="2"
+          fill="none"
+        />
+        <polyline className={s.equityLine} points={path(equity)} strokeWidth="2.5" fill="none" />
       </svg>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         <span>{equity[0].date}</span>
