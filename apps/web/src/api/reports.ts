@@ -45,7 +45,7 @@ export function fetchReports(filter?: {
 
 /** 获取报告详情 */
 export function fetchReport(id: string): Promise<ApiReportDetail> {
-  return apiGet<ApiReportDetail>(`/reports/${id}`);
+  return apiGet<ApiReportDetail>(`/reports/${encodeURIComponent(id)}`);
 }
 
 /** 删除报告 */

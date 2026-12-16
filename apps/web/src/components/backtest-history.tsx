@@ -1,71 +1,50 @@
-import type { ResearchJob, UiCopy } from '../appData';
+import type { ApiReportSummary } from '../api/reports';
+import type { LanguageCode, UiCopy } from '../appData';
+import { followLink, hrefFor, type ResearchLocation } from '../navigation';
 import s from '../styles/backtest-history.module.css';
 
 export function BacktestHistory({
-  jobs,
-  onViewReport,
-  reportJobIds = [],
+  reports,
+  navigate,
   ui,
+  language,
 }: {
-  jobs: ResearchJob[];
-  onViewReport?: (job: ResearchJob) => void;
-  reportJobIds?: string[];
+  reports: ApiReportSummary[];
+  navigate: (location: ResearchLocation) => void;
   ui: UiCopy;
+  language: LanguageCode;
 }) {
-  const backtestJobs = jobs.filter((j) => j.template === 'backtest');
-
-  if (backtestJobs.length === 0) {
-    return (
-      <section className={s.panel}>
-        <h3>{ui.backtestHistoryTitle}</h3>
-        <p className={s.empty}>{ui.backtestHistoryEmpty}</p>
-      </section>
-    );
-  }
-
   return (
     <section className={s.panel}>
       <h3>{ui.backtestHistoryTitle}</h3>
-      <div className={s.list}>
-        {backtestJobs.map((job) => {
-          const isComplete = job.state === 'completed' || job.state === 'Completed';
-
-          return (
-            <div className={s.item} key={job.id}>
-              <div className={s.itemInfo}>
-                <div className={s.itemName}>{job.name}</div>
-                <div className={s.itemMeta}>
-                  <span className={s.modeTag}>{job.kind}</span>
-                  <span>{job.state}</span>
-                  {isComplete && <span>100%</span>}
+      {reports.length === 0 ? (
+        <p className={s.empty}>{ui.backtestHistoryEmpty}</p>
+      ) : (
+        <div className={s.list}>
+          {reports.map((report) => {
+            const target = { page: 'backtest', reportId: report.id } as const;
+            return (
+              <article className={s.item} key={report.id}>
+                <div className={s.itemInfo}>
+                  <div className={s.itemName}>{report.strategyName}</div>
+                  <div className={s.itemMeta}>
+                    <span>{report.symbol}</span>
+                    <span>{report.timeframe}</span>
+                    <time>{new Date(report.createdAt).toLocaleDateString(language)}</time>
+                  </div>
                 </div>
-                {job.errorMessage && <div className={s.errorDetail}>{job.errorMessage}</div>}
-              </div>
-              <div className={s.itemMetrics}>
-                {job.strategyName && (
-                  <div className={s.miniMetric}>
-                    <span className={`${s.miniValue}`}>{job.strategyName}</span>
-                    <span className={s.miniLabel}>Strategy</span>
-                  </div>
-                )}
-                {!isComplete && (
-                  <div className={s.progress}>
-                    <i
-                      className={`${s.progressBar} ${job.state === 'running' || job.state === 'Running' ? s.progressDone : ''}`}
-                      style={{ width: `${job.progress}%` }}
-                    />
-                  </div>
-                )}
-              </div>
-              {ui && onViewReport && reportJobIds.includes(job.id) && (
-                <button className={s.viewBtn} onClick={() => onViewReport(job)} type="button">
+                <a
+                  className={s.viewBtn}
+                  href={hrefFor(target)}
+                  onClick={(event) => followLink(event, () => navigate(target))}
+                >
                   {ui.viewReport}
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                </a>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import type { StrategyRow, StrategyCategory, UiCopy, LanguageCode } from '../appData';
+import { canEnterWorkspace, workspaceUnavailableReason } from '../hooks/useStrategies';
+import { hrefFor, followLink } from '../navigation';
 import s from '../styles/strategy-page.module.css';
 
 /** 分类显示顺序 */
@@ -113,35 +115,64 @@ export function StrategyGridNew({
 
                   {!isCollapsed && (
                     <div className={s.cardGrid}>
-                      {groupItems.map((strategy) => (
-                        <div
-                          className={`${s.card} ${strategy.workflowReady ? s.cardClickable : s.cardDisabled}`}
-                          key={strategy.id}
-                          onClick={() => {
-                            if (strategy.workflowReady) onEnterWorkspace(strategy);
-                          }}
-                          role="button"
-                          tabIndex={strategy.workflowReady ? 0 : -1}
-                          onKeyDown={(e) => {
-                            if ((e.key === 'Enter' || e.key === ' ') && strategy.workflowReady) {
-                              e.preventDefault();
-                              onEnterWorkspace(strategy);
-                            }
-                          }}
-                        >
-                          <div className={s.cardName}>{strategy.name}</div>
-                          <div className={s.cardMeta}>
-                            <span
-                              className={`${s.subcategoryTag} ${subcategoryClass(category, s)}`}
-                            >
-                              {subcategoryLabel(strategy.subcategory ?? 'other')}
-                            </span>
-                          </div>
-                          {strategy.description && (
-                            <p className={s.cardDesc}>{strategy.description}</p>
-                          )}
-                        </div>
-                      ))}
+                      {groupItems.map((strategy) => {
+                        const capability = strategy.capability;
+                        const runnable = canEnterWorkspace(strategy);
+                        const content = (
+                          <>
+                            <div className={s.cardName}>{strategy.name}</div>
+                            <div className={s.cardMeta}>
+                              <span
+                                className={`${s.subcategoryTag} ${subcategoryClass(category, s)}`}
+                              >
+                                {subcategoryLabel(strategy.subcategory ?? 'other')}
+                              </span>
+                            </div>
+                            {strategy.description && (
+                              <p className={s.cardDesc}>{strategy.description}</p>
+                            )}
+                            {capability && (
+                              <ul className={s.cardDesc}>
+                                <li>{ui.navigation.roles[capability.role]}</li>
+                                {capability.markets?.length > 0 && (
+                                  <li>
+                                    {ui.navigation.markets} · {capability.markets.join(', ')}
+                                  </li>
+                                )}
+                                {capability.timeframes?.length > 0 && (
+                                  <li>
+                                    {ui.navigation.timeframes} · {capability.timeframes.join(', ')}
+                                  </li>
+                                )}
+                                {capability.warmupBars !== undefined && (
+                                  <li>
+                                    {ui.navigation.warmupBars} · {capability.warmupBars}
+                                  </li>
+                                )}
+                              </ul>
+                            )}
+                            {!runnable && (
+                              <p className={s.cardDesc}>
+                                {workspaceUnavailableReason(strategy, ui)}
+                              </p>
+                            )}
+                          </>
+                        );
+                        return runnable ? (
+                          <a
+                            className={`${s.card} ${s.cardClickable}`}
+                            key={strategy.id}
+                            href={hrefFor({ page: 'workspace', strategyId: strategy.id })}
+                            onClick={(event) => followLink(event, () => onEnterWorkspace(strategy))}
+                          >
+                            {content}
+                          </a>
+                        ) : (
+                          <article className={`${s.card} ${s.cardDisabled}`} key={strategy.id}>
+                            {content}
+                          </article>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

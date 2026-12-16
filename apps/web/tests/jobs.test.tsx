@@ -16,10 +16,12 @@ describe('JobList', () => {
     expect(stateElements.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('renders progress bars', () => {
-    const { container } = render(<JobList jobs={mockJobs} ui={ui} />);
-    const progressBars = container.querySelectorAll('[class*="progressBar"]');
-    expect(progressBars.length).toBe(mockJobs.length);
+  it('renders measured progress only for running jobs', () => {
+    render(<JobList jobs={mockJobs} ui={ui} />);
+    const running = mockJobs.filter(
+      (job) => job.state.toLowerCase() === 'running' && job.progress !== undefined
+    );
+    expect(screen.queryAllByRole('progressbar')).toHaveLength(running.length);
   });
 
   it('shows view report button only for jobs with reports', () => {

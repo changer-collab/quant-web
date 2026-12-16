@@ -288,7 +288,7 @@ export function ConfigPanel({
         activeCategory,
         activeSubcategory,
         fullParams,
-        configHash || undefined
+        configHash
       );
       if (result && result.saved) {
         setSaved(true);

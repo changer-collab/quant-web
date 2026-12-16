@@ -1,6 +1,17 @@
 import { apiGet } from './client';
 
+export interface StrategyCapability {
+  role: 'standalone' | 'selector' | 'timing' | 'position';
+  canBacktest: boolean;
+  canDiagnose: boolean;
+  markets: string[];
+  timeframes: string[];
+  warmupBars?: number;
+  unavailableReason?: 'COMPONENT_ONLY' | 'NOT_RELEASED' | 'CAPABILITY_UNAVAILABLE';
+}
+
 export interface ApiStrategy {
+  capability?: StrategyCapability;
   name: string;
   description: string;
   params: ApiStrategyParam[];

@@ -49,7 +49,11 @@ export function ActivityFeed({ jobs, ui }: { jobs: ResearchJob[]; ui: UiCopy }) 
                 <div className={s.meta}>
                   <span>{job.strategyName}</span>
                   <span className={`${s.badge} ${jobToBadge(job.state)}`}>{job.state}</span>
-                  <span>{job.progress}%</span>
+                  {job.state.toLowerCase() === 'running' && (
+                    <span>
+                      {job.progress === undefined ? ui.release.running : job.progress + '%'}
+                    </span>
+                  )}
                 </div>
                 {job.state === 'Failed' && job.errorMessage && (
                   <div className={s.errorMsg}>{job.errorMessage}</div>
