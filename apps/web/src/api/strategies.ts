@@ -58,16 +58,18 @@ function isStrategy(value: unknown): boolean {
   return isRecord(value) && typeof value.name === 'string';
 }
 
-export function fetchStrategies(): Promise<ApiStrategy[]> {
+export function fetchStrategies(signal?: AbortSignal): Promise<ApiStrategy[]> {
   return apiGet<ApiStrategy[]>('/strategies', {
     validate: (value) => Array.isArray(value) && value.every(isStrategy),
     label: 'strategies',
+    signal,
   });
 }
 
-export function fetchStrategy(name: string): Promise<ApiStrategy> {
+export function fetchStrategy(name: string, signal?: AbortSignal): Promise<ApiStrategy> {
   return apiGet<ApiStrategy>(`/strategies/${name}`, {
     validate: isStrategy,
     label: 'strategy detail',
+    signal,
   });
 }

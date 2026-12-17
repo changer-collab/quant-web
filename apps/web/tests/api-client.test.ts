@@ -454,7 +454,7 @@ describe('api endpoint structural validation', () => {
         return jsonResponse([{ id: 'rs-1', strategy: 'dual_ma', status: 'collecting' }]);
       }
       if (url === '/api/research/events/unassigned') {
-        return jsonResponse([{ id: 'ev-1', eventType: 'git_commit' }]);
+        return jsonResponse([{ id: 'ev-1', eventType: 'git_commit', payload: {} }]);
       }
       if (url.startsWith('/api/research/sessions/')) {
         return jsonResponse({
@@ -621,6 +621,85 @@ describe('api endpoint structural validation', () => {
       status: 200,
     });
     expect(malformedEventError.body?.code).toBe('INVALID_STRUCTURE');
+  });
+
+  it('rejects research events without a payload record', async () => {
+    stubFetch(jsonResponse([{ id: 'ev-1', eventType: 'git_commit' }]));
+    const error = await expectApiError(fetchUnassignedResearchEvents(), {
+      kind: 'response',
+      status: 200,
+    });
+    expect(error.body?.code).toBe('INVALID_STRUCTURE');
+  });
+
+  it('rejects coverage payloads missing symbol or benchmark and report details missing required strings', async () => {
+    stubFetch(
+      jsonResponse({
+        status: 'covered',
+        source: 'aistock',
+        symbol: '600519.SH',
+        requested: { start: '2026-01-01', end: '2026-01-02' },
+        actual: {
+          firstDate: '2026-01-01',
+          lastDate: '2026-01-02',
+          expectedDays: 2,
+          tradingDays: 2,
+          suspendedDays: 0,
+          missingDates: [],
+          missingBenchmarkDates: [],
+          unavailableDates: [],
+          unknownYears: [],
+        },
+        lastSync: null,
+      })
+    );
+    const coverageError = await expectApiError(
+      fetchResearchCoverage({
+        symbol: '600519.SH',
+        benchmark: '000300.SH',
+        start: '2026-01-01',
+        end: '2026-01-02',
+      }),
+      { kind: 'response', status: 200 }
+    );
+    expect(coverageError.body?.code).toBe('INVALID_STRUCTURE');
+
+    stubFetch(
+      jsonResponse({
+        id: 'report-1',
+        taskId: 'task-1',
+        strategyName: 'Dual MA',
+      })
+    );
+    const reportError = await expectApiError(fetchReport('report-1'), {
+      kind: 'response',
+      status: 200,
+    });
+    expect(reportError.body?.code).toBe('INVALID_STRUCTURE');
+  });
+
+  it('passes read API wrapper AbortSignal through to fetch and cancels in-flight requests', async () => {
+    let fetchSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+        fetchSignal = init?.signal ?? undefined;
+        return new Promise<Response>((_resolve, reject) => {
+          const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+          if (fetchSignal?.aborted) onAbort();
+          else fetchSignal?.addEventListener('abort', onAbort, { once: true });
+        });
+      })
+    );
+    const controller = new AbortController();
+    const request = fetchRuns({ strategyId: 'dual_ma' }, controller.signal);
+    await Promise.resolve();
+    expect(fetchSignal?.aborted).toBe(false);
+    controller.abort();
+
+    const error = await expectApiError(request, { kind: 'aborted', status: 0 });
+    expect(error.kind).not.toBe('timeout');
+    expect(fetchSignal?.aborted).toBe(true);
   });
 
   it('validates write response structures for run and task submission endpoints', async () => {

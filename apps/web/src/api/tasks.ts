@@ -66,18 +66,20 @@ function isSubmitFactorEvalResponse(value: unknown): boolean {
   return hasStringFields(value, ['taskId', 'status']);
 }
 
-export function fetchTasks(type?: ApiTaskType): Promise<ApiTask[]> {
+export function fetchTasks(type?: ApiTaskType, signal?: AbortSignal): Promise<ApiTask[]> {
   const query = type ? `?type=${type}` : '';
   return apiGet<ApiTask[]>(`/tasks${query}`, {
     validate: (value) => Array.isArray(value) && value.every(isTask),
     label: 'tasks',
+    signal,
   });
 }
 
-export function fetchTask(id: string): Promise<ApiTask> {
+export function fetchTask(id: string, signal?: AbortSignal): Promise<ApiTask> {
   return apiGet<ApiTask>(`/tasks/${encodeURIComponent(id)}`, {
     validate: isTaskDetail,
     label: 'task detail',
+    signal,
   });
 }
 

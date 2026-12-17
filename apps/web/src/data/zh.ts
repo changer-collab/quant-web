@@ -779,10 +779,11 @@ export const zhContent: LanguageContent = {
     apiErrors: {
       auth: '接口拒绝了当前认证，请重新登录或稍后重试。',
       forbidden: '当前工作台无权访问该内容。',
-      notFound: '请求的记录不存在。',
+      not_found: '请求的记录不存在。',
       http: '服务端请求失败，请稍后重试。',
       network: '网络连接中断，请检查网络后重试。',
       timeout: '请求超时，请稍后重试。',
+      aborted: '请求已取消。',
       response: '服务端返回了无法识别的响应。',
       invalidContentType: '服务端返回了非 JSON 内容，请检查接口状态。',
       invalidJson: '服务端返回的数据格式有误，无法解析。',

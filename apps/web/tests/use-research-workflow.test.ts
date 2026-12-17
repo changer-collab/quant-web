@@ -57,20 +57,20 @@ describe('useResearchWorkflow', () => {
     });
     window.history.replaceState(null, '', '?page=backtest&reportId=report-1');
     const { result } = await renderWorkflow();
-    expect(fetchReport).toHaveBeenCalledWith('report-1');
+    expect(fetchReport).toHaveBeenCalledWith('report-1', expect.any(AbortSignal));
     expect(result.current.reportDetail.data?.strategyName).toBe('Dual MA');
     await act(async () => {
       window.history.replaceState(null, '', '?page=jobs&taskId=task-2');
       window.dispatchEvent(new window.PopStateEvent('popstate'));
     });
     expect(result.current.state.activePage).toBe('jobs');
-    expect(fetchTask).toHaveBeenCalledWith('task-2');
+    expect(fetchTask).toHaveBeenCalledWith('task-2', expect.any(AbortSignal));
     expect(result.current.taskDetail.data?.id).toBe('task-2');
   });
   it('loads only summaries on the report history page', async () => {
     window.history.replaceState(null, '', '?page=backtest');
     await renderWorkflow();
-    expect(fetchReports).toHaveBeenCalledWith({ limit: 50 });
+    expect(fetchReports).toHaveBeenCalledWith({ limit: 50 }, expect.any(AbortSignal));
     expect(fetchReport).not.toHaveBeenCalled();
   });
 

@@ -9,7 +9,9 @@ import {
 } from '../api/tasks';
 
 export function useTasks() {
-  const { data, loading, error, reload } = useApi<ApiTask[]>(() => fetchTasks());
+  const { data, loading, error, reload } = useApi<ApiTask[]>((signal) =>
+    fetchTasks(undefined, signal)
+  );
 
   /** 提交回测任务，返回 taskId */
   const submitBacktestTask = useCallback(

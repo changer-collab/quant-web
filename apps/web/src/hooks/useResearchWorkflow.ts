@@ -6,13 +6,17 @@ import { ApiError } from '../api/client';
 import { hrefFor, readLocation, type ResearchLocation } from '../navigation';
 import { useApi } from './useApi';
 
-function useDetail<T>(id: string | undefined, fetcher: (id: string) => Promise<T>) {
+function useDetail<T>(
+  id: string | undefined,
+  fetcher: (id: string, signal?: AbortSignal) => Promise<T>
+) {
   const [result, setResult] = useState<{ id: string; data?: T; error?: 'missing' | 'error' }>();
   useEffect(() => {
     if (!id) return;
+    const controller = new AbortController();
     let cancelled = false;
     setResult(undefined);
-    fetcher(id).then(
+    fetcher(id, controller.signal).then(
       (data) => {
         if (!cancelled) setResult(data ? { id, data } : { id, error: 'missing' });
       },
@@ -26,6 +30,7 @@ function useDetail<T>(id: string | undefined, fetcher: (id: string) => Promise<T
     );
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [id, fetcher]);
   return {
@@ -35,7 +40,7 @@ function useDetail<T>(id: string | undefined, fetcher: (id: string) => Promise<T
   };
 }
 
-const listReports = () => fetchReports({ limit: 50 });
+const listReports = (signal: AbortSignal) => fetchReports({ limit: 50 }, signal);
 
 export function useResearchWorkflow(_language: LanguageCode) {
   const [location, setLocation] = useState(() => readLocation(window.location.search));

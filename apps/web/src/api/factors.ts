@@ -11,12 +11,12 @@ export interface ApiFactor {
   version: string;
 }
 
-export function fetchFactors(): Promise<ApiFactor[]> {
-  return apiGet<ApiFactor[]>('/factors');
+export function fetchFactors(signal?: AbortSignal): Promise<ApiFactor[]> {
+  return apiGet<ApiFactor[]>('/factors', { signal });
 }
 
-export function fetchFactor(id: string): Promise<ApiFactor> {
-  return apiGet<ApiFactor>(`/factors/${id}`);
+export function fetchFactor(id: string, signal?: AbortSignal): Promise<ApiFactor> {
+  return apiGet<ApiFactor>(`/factors/${id}`, { signal });
 }
 
 export function createFactor(

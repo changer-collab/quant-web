@@ -835,10 +835,11 @@ export const enContent: LanguageContent = {
     apiErrors: {
       auth: 'The API rejected the current session. Sign in again or retry later.',
       forbidden: 'This workspace does not have permission to access the requested content.',
-      notFound: 'The requested record does not exist.',
+      not_found: 'The requested record does not exist.',
       http: 'The server request failed. Try again later.',
       network: 'Network connection failed. Check your connection and retry.',
       timeout: 'The request timed out. Try again later.',
+      aborted: 'The request was cancelled.',
       response: 'The server returned an unrecognized response.',
       invalidContentType: 'The server returned non-JSON content.',
       invalidJson: 'The server response could not be parsed as JSON.',

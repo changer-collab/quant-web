@@ -521,10 +521,11 @@ export interface UiCopy {
   apiErrors: {
     auth: string;
     forbidden: string;
-    notFound: string;
+    not_found: string;
     http: string;
     network: string;
     timeout: string;
+    aborted: string;
     response: string;
     invalidContentType: string;
     invalidJson: string;

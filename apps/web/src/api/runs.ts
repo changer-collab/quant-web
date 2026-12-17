@@ -144,6 +144,8 @@ function isResearchCoverage(value: unknown): boolean {
     isRecord(value) &&
     typeof value.status === 'string' &&
     typeof value.source === 'string' &&
+    typeof value.symbol === 'string' &&
+    typeof value.benchmark === 'string' &&
     isCoverageRequested(value.requested) &&
     isCoverageActual(value.actual) &&
     isCoverageLastSync(value.lastSync)
@@ -167,10 +169,11 @@ export const retryRun = (runId: string, idempotencyKey: string) =>
     { idempotencyKey },
     { validate: isRunAttempt, label: 'retry run' }
   );
-export const fetchRun = (runId: string) =>
+export const fetchRun = (runId: string, signal?: AbortSignal) =>
   apiGet<RunDetail>('/runs/' + encodeURIComponent(runId), {
     validate: isRunDetail,
     label: 'run detail',
+    signal,
   });
 
 type RunFilters = {
@@ -180,7 +183,10 @@ type RunFilters = {
   to?: string;
 };
 
-export function fetchRuns(filter: RunFilters = {}): Promise<RunSummary[]> {
+export function fetchRuns(
+  filter: RunFilters = {},
+  signal?: AbortSignal
+): Promise<RunSummary[]> {
   const search = new URLSearchParams();
   if (filter.strategyId) search.set('strategyId', filter.strategyId);
   if (filter.status) search.set('status', filter.status);
@@ -190,11 +196,14 @@ export function fetchRuns(filter: RunFilters = {}): Promise<RunSummary[]> {
   return apiGet<RunSummary[]>('/runs' + (query ? '?' + query : ''), {
     validate: (value) => Array.isArray(value) && value.every(isRunSummary),
     label: 'runs',
+    signal,
   });
 }
 
-export const fetchRunPreview = (id: string) =>
-  apiGet<import('../data/types').PreviewResponse>('/runs/preview/' + encodeURIComponent(id));
+export const fetchRunPreview = (id: string, signal?: AbortSignal) =>
+  apiGet<import('../data/types').PreviewResponse>('/runs/preview/' + encodeURIComponent(id), {
+    signal,
+  });
 
 export type ResearchExchange = 'SSE' | 'SZSE' | 'BSE';
 
@@ -240,13 +249,17 @@ export interface ResearchCoverage {
   } | null;
 }
 
-export const fetchInstruments = () =>
+export const fetchInstruments = (signal?: AbortSignal) =>
   apiGet<ResearchInstrument[]>('/data/research-instruments', {
     validate: isResearchInstrumentList,
     label: 'research instruments',
+    signal,
   });
 
-export function fetchResearchCoverage(query: ResearchCoverageQuery): Promise<ResearchCoverage> {
+export function fetchResearchCoverage(
+  query: ResearchCoverageQuery,
+  signal?: AbortSignal
+): Promise<ResearchCoverage> {
   const search = new URLSearchParams({
     symbol: query.symbol,
     benchmark: query.benchmark,
@@ -256,5 +269,6 @@ export function fetchResearchCoverage(query: ResearchCoverageQuery): Promise<Res
   return apiGet<ResearchCoverage>('/data/research-coverage?' + search, {
     validate: isResearchCoverage,
     label: 'research coverage',
+    signal,
   });
 }

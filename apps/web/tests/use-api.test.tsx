@@ -340,6 +340,36 @@ describe('useApi', () => {
     expect(result.current.data).toBe('B2');
   });
 
+  it('resets loading to idle when autoLoad turns false during an in-flight request', async () => {
+    const pending = deferred<string>();
+    let signal: AbortSignal | undefined;
+    const fetcher = vi.fn((nextSignal?: AbortSignal) => {
+      signal = nextSignal;
+      return pending.promise;
+    });
+    const { result, rerender } = renderHook(
+      ({ autoLoad }: { autoLoad: boolean }) => useApi(fetcher, autoLoad),
+      { initialProps: { autoLoad: true } }
+    );
+
+    expect(result.current.loading).toBe(true);
+    expect(result.current.status).toBe('loading');
+    expect(signal?.aborted).toBe(false);
+
+    rerender({ autoLoad: false });
+    expect(signal?.aborted).toBe(true);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.status).toBe('idle');
+    expect(result.current.error).toBeNull();
+
+    await act(async () => {
+      pending.resolve('late');
+    });
+    expect(result.current.data).toBeNull();
+    expect(result.current.loading).toBe(false);
+    expect(result.current.status).toBe('idle');
+  });
+
   it('preserves a message from plain object rejections', async () => {
     const { result } = renderHook(() =>
       useApi<string>(() => Promise.reject({ message: 'plain failure' }))

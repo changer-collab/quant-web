@@ -186,7 +186,7 @@ function CoverageResult({ coverage, ui }: { coverage: ResearchCoverage; ui: UiCo
 }
 
 export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
-  const instruments = useApi(fetchInstruments);
+  const instruments = useApi((signal) => fetchInstruments(signal));
   const [symbol, setSymbol] = useState('');
   const [benchmark, setBenchmark] = useState('000300.SH');
   const [start, setStart] = useState('');

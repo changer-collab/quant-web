@@ -55,7 +55,10 @@ function isResearchSession(value: unknown): boolean {
 }
 
 function isResearchEvent(value: unknown): boolean {
-  return hasStringFields(value, ['id', 'eventType']);
+  return (
+    hasStringFields(value, ['id', 'eventType']) &&
+    isRecord((value as ResearchEvent).payload)
+  );
 }
 
 function isResearchSessionDetail(value: unknown): boolean {
@@ -79,24 +82,30 @@ function isOkResponse(value: unknown): boolean {
   return isRecord(value) && value.ok === true;
 }
 
-export function fetchResearchSessions(): Promise<ResearchSession[]> {
+export function fetchResearchSessions(signal?: AbortSignal): Promise<ResearchSession[]> {
   return apiGet<ResearchSession[]>('/research/sessions', {
     validate: (value) => Array.isArray(value) && value.every(isResearchSession),
     label: 'research sessions',
+    signal,
   });
 }
 
-export function fetchResearchSession(id: string): Promise<ResearchSessionDetail> {
+export function fetchResearchSession(
+  id: string,
+  signal?: AbortSignal
+): Promise<ResearchSessionDetail> {
   return apiGet<ResearchSessionDetail>(`/research/sessions/${id}`, {
     validate: isResearchSessionDetail,
     label: 'research session detail',
+    signal,
   });
 }
 
-export function fetchUnassignedResearchEvents(): Promise<ResearchEvent[]> {
+export function fetchUnassignedResearchEvents(signal?: AbortSignal): Promise<ResearchEvent[]> {
   return apiGet<ResearchEvent[]>('/research/events/unassigned', {
     validate: (value) => Array.isArray(value) && value.every(isResearchEvent),
     label: 'unassigned research events',
+    signal,
   });
 }
 

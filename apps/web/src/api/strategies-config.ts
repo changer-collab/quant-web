@@ -20,10 +20,13 @@ export interface ApiConfigSaveResponse {
 }
 
 /** 获取策略配置（失败返回 null） */
-export function fetchStrategyConfig(name: string): Promise<PersistedConfigResponse | null> {
-  return apiGet<PersistedConfigResponse>(`/strategies/${encodeURIComponent(name)}/config`).catch(
-    () => null
-  );
+export function fetchStrategyConfig(
+  name: string,
+  signal?: AbortSignal
+): Promise<PersistedConfigResponse | null> {
+  return apiGet<PersistedConfigResponse>(`/strategies/${encodeURIComponent(name)}/config`, {
+    signal,
+  }).catch(() => null);
 }
 
 /**

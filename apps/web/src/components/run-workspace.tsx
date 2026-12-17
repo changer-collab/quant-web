@@ -37,7 +37,7 @@ export function RunHistory({
   strategyId?: string;
 }) {
   const c = labels(language);
-  const history = useApi(() => fetchRuns({ strategyId }));
+  const history = useApi((signal) => fetchRuns({ strategyId }, signal));
   return (
     <section className={s.panel}>
       <h3>{c.history}</h3>
@@ -84,7 +84,7 @@ export function RunHistory({
 }
 
 function CompletedReport({ id, language }: { id: string; language: LanguageCode }) {
-  const report = useApi(() => fetchReport(id));
+  const report = useApi((signal) => fetchReport(id, signal));
   const c = labels(language);
   if (report.error)
     return (
@@ -205,10 +205,10 @@ export function RunWorkspace({
   const controller = useBacktestRun(runId, strategyId, (id) =>
     navigate({ page: 'workspace', strategyId, runId: id })
   );
-  const instruments = useApi(fetchInstruments);
+  const instruments = useApi((signal) => fetchInstruments(signal));
   const hash = useRef<string | undefined>(undefined);
-  const config = useApi(async () => {
-    const record = await fetchStrategyConfig(strategyId);
+  const config = useApi(async (signal) => {
+    const record = await fetchStrategyConfig(strategyId, signal);
     if (!record) throw Error(c.failed);
     hash.current = record.persisted ? record.configSnapshot.hash : undefined;
     return record.configSnapshot.params;

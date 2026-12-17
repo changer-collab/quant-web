@@ -53,7 +53,7 @@ function toError(error: unknown): ApiStateError {
 
 /** 通用 API 请求 hook，支持自动加载、手动刷新与请求键隔离 */
 export function useApi<T>(
-  fetcher: (signal?: AbortSignal) => Promise<T>,
+  fetcher: (signal: AbortSignal) => Promise<T>,
   autoLoad = true,
   requestKey?: string
 ): ApiState<T> {
@@ -120,7 +120,18 @@ export function useApi<T>(
   }, []);
 
   useEffect(() => {
-    if (autoLoad) void load();
+    if (autoLoad) {
+      void load();
+    } else {
+      setState((prev) => {
+        if (!prev.loading && prev.status !== 'loading') return prev;
+        return {
+          ...prev,
+          loading: false,
+          status: prev.loaded ? 'success' : 'idle',
+        };
+      });
+    }
     return () => {
       sequenceRef.current += 1;
       activeControllerRef.current?.abort();

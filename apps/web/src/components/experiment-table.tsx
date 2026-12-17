@@ -6,8 +6,8 @@ import s from '../styles/experiment-table.module.css';
 
 export function ExperimentTable({ reports, ui }: { reports: ApiReportSummary[]; ui: UiCopy }) {
   const [selected, setSelected] = useState<string[]>([]);
-  const comparison = useApi(async () => {
-    const details = await Promise.all(selected.map(fetchReport));
+  const comparison = useApi(async (signal) => {
+    const details = await Promise.all(selected.map((id) => fetchReport(id, signal)));
     const basis = details.map((report) => {
       const input = report.reportData?.runInput as Record<string, unknown> | undefined;
       if (input) {

@@ -182,7 +182,9 @@ it('reads the SSE report ID and releases the stream on unmount', async () => {
         -1
       )?.[1]({ type: 'result', taskId: 't2', resultId: 'report-1', resultType: 'backtest' })
   );
-  await waitFor(() => expect(fetchReport).toHaveBeenCalledWith('report-1'));
+  await waitFor(() =>
+    expect(fetchReport).toHaveBeenCalledWith('report-1', expect.any(AbortSignal))
+  );
   view.unmount();
   expect(close).toHaveBeenCalled();
 });
