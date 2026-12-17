@@ -23,10 +23,14 @@ import { getStrategies, getUiCopy } from '../src/appData';
 
 vi.mock('../src/components/kline-chart', () => ({ KlineChart: () => null }));
 vi.mock('../src/api/tasks', () => ({ fetchTask: vi.fn(), streamTask: vi.fn() }));
-vi.mock('../src/api/strategies-config', () => ({
-  fetchStrategyConfig: vi.fn(),
-  saveStrategyConfig: vi.fn(),
-}));
+vi.mock('../src/api/strategies-config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/api/strategies-config')>();
+  return {
+    ...actual,
+    fetchStrategyConfig: vi.fn(),
+    saveStrategyConfig: vi.fn(),
+  };
+});
 vi.mock('../src/api/preview', () => ({ fetchPreview: vi.fn() }));
 vi.mock('../src/api/runs', () => ({
   fetchRun: vi.fn(),
@@ -108,7 +112,7 @@ function deferred<T>() {
 }
 
 async function renderWorkspace() {
-  render(
+  const view = render(
     <RunWorkspace
       language="zh"
       strategy={getStrategies('zh').find((s) => s.id === 'dual_ma')!}
@@ -117,6 +121,7 @@ async function renderWorkspace() {
     />
   );
   await screen.findByLabelText('标的');
+  return view;
 }
 
 function fillRunInputs(endDate = '2024-01-10') {
@@ -221,6 +226,26 @@ it('locks concurrent submissions and retains a key only for retransmission', asy
   expect(mock.mock.calls[0][1]).toBe(mock.mock.calls[1][1]);
   expect(mock.mock.calls[2][1]).not.toBe(mock.mock.calls[1][1]);
 });
+it('shows a structured config load error with localized prefix and retry', async () => {
+  vi.mocked(fetchStrategyConfig)
+    .mockRejectedValueOnce(new ApiError(500, 'config down', { message: 'config down' }))
+    .mockResolvedValueOnce(configRecord());
+  render(
+    <RunWorkspace
+      language="zh"
+      strategy={getStrategies('zh').find((s) => s.id === 'dual_ma')!}
+      navigate={vi.fn()}
+      ui={getUiCopy('zh')}
+    />
+  );
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('配置加载失败');
+  expect(alert).toHaveTextContent('config down');
+  fireEvent.click(screen.getByRole('button', { name: '加载失败 · 重试' }));
+  expect(await screen.findByLabelText('标的')).toBeInTheDocument();
+  expect(fetchStrategyConfig).toHaveBeenCalledTimes(2);
+});
+
 it('requires saving an unsaved config before preflight and uses the saved hash', async () => {
   vi.mocked(fetchStrategyConfig).mockResolvedValue(
     configRecord({ short_period: 5, long_period: 20 }, 'ignored-hash', false)
@@ -347,7 +372,8 @@ it('preserves edited params on conflict and reloads latest config before saving 
   expect(shortPeriod).toHaveValue(9);
   fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
   const conflictAlert = await screen.findByRole('alert');
-  expect(conflictAlert).toHaveTextContent('读取最新配置');
+  expect(conflictAlert).toHaveTextContent('配置已被其他修改更新');
+  expect(screen.getByRole('button', { name: '读取最新配置' })).toBeEnabled();
   expect(shortPeriod).toHaveValue(9);
   fireEvent.click(screen.getByRole('button', { name: '读取最新配置' }));
   await waitFor(() => expect(shortPeriod).toHaveValue(12));
@@ -368,6 +394,242 @@ it('preserves edited params on conflict and reloads latest config before saving 
   await waitFor(() =>
     expect(preflightRun).toHaveBeenCalledWith(expect.objectContaining({ configHash: 'hash-3' }))
   );
+});
+
+it('keeps conflict state and retry entry when loading latest config fails', async () => {
+  const latestAttempt = deferred<Awaited<ReturnType<typeof fetchStrategyConfig>>>();
+  vi.mocked(fetchStrategyConfig)
+    .mockResolvedValueOnce(configRecord({ short_period: 5, long_period: 20 }, 'hash-1', true))
+    .mockImplementationOnce(() => latestAttempt.promise)
+    .mockResolvedValueOnce(configRecord({ short_period: 12, long_period: 30 }, 'latest-hash', true));
+  vi.mocked(saveStrategyConfig)
+    .mockRejectedValueOnce(
+      new ApiError(409, 'Config hash conflict', {
+        error: 'Config hash conflict',
+        currentHash: 'latest-hash',
+      })
+    )
+    .mockResolvedValueOnce({
+      saved: true,
+      configSnapshot: {
+        strategy: 'dual_ma',
+        hash: 'hash-3',
+        params: { short_period: 12, long_period: 30 },
+      },
+    });
+  await renderWorkspace();
+  fillRunInputs();
+  const shortPeriod = screen.getByLabelText('短均线周期');
+  fireEvent.change(shortPeriod, { target: { value: '9' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('配置已被其他修改更新');
+  fireEvent.click(screen.getByRole('button', { name: '读取最新配置' }));
+  expect(await screen.findByText('正在读取最新配置…')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '读取最新配置' })).toBeDisabled();
+  await act(async () => {
+    latestAttempt.reject(new Error('latest offline'));
+    await Promise.resolve();
+  });
+  const failedAlert = await screen.findByRole('alert');
+  expect(failedAlert).toHaveTextContent('配置已被其他修改更新');
+  expect(failedAlert).toHaveTextContent('读取最新配置失败');
+  expect(failedAlert).toHaveTextContent('latest offline');
+  expect(shortPeriod).toHaveValue(9);
+  const retryLatest = screen.getByRole('button', { name: '读取最新配置' });
+  expect(retryLatest).toBeEnabled();
+  fireEvent.click(retryLatest);
+  await waitFor(() => expect(shortPeriod).toHaveValue(12));
+  expect(fetchStrategyConfig).toHaveBeenCalledTimes(3);
+  expect(await screen.findByText('已读取最新配置，请确认后再次保存。')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  await screen.findByText('配置已保存');
+  expect(saveStrategyConfig).toHaveBeenLastCalledWith(
+    'dual_ma',
+    'non_factor',
+    'trend_cta',
+    expect.objectContaining({ short_period: 12, long_period: 30 }),
+    'latest-hash',
+    { throwOnError: true }
+  );
+});
+
+it('uses saved response params as truth and shows save-required after further edits', async () => {
+  vi.mocked(saveStrategyConfig).mockResolvedValue({
+    saved: true,
+    configSnapshot: {
+      strategy: 'dual_ma',
+      hash: 'hash-2',
+      params: { short_period: 8, long_period: 20 },
+    },
+  });
+  vi.mocked(preflightRun).mockResolvedValue(prepared());
+  await renderWorkspace();
+  fillRunInputs();
+  const shortPeriod = screen.getByLabelText('短均线周期');
+  fireEvent.change(shortPeriod, { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  expect(await screen.findByText('配置已保存')).toBeInTheDocument();
+  expect(shortPeriod).toHaveValue(8);
+  expect(screen.getByRole('button', { name: '预检' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  expect(await screen.findByText(/snap-1/)).toBeInTheDocument();
+  expect(preflightRun).toHaveBeenCalledWith(expect.objectContaining({ configHash: 'hash-2' }));
+  fireEvent.change(shortPeriod, { target: { value: '9' } });
+  expect(shortPeriod).toHaveValue(9);
+  expect(screen.getByText('请先保存配置')).toBeInTheDocument();
+  expect(screen.queryByText('配置已保存')).toBeNull();
+  expect(screen.getByRole('button', { name: '预检' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeDisabled();
+});
+
+it('does not overwrite newer edits or mark them saved when a save response arrives late', async () => {
+  const saveRequest = deferred<Awaited<ReturnType<typeof saveStrategyConfig>>>();
+  vi.mocked(saveStrategyConfig).mockImplementationOnce(() => saveRequest.promise);
+  await renderWorkspace();
+  fillRunInputs();
+  const shortPeriod = screen.getByLabelText('短均线周期');
+  fireEvent.change(shortPeriod, { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  expect(await screen.findByText('保存中…')).toBeInTheDocument();
+  fireEvent.change(shortPeriod, { target: { value: '11' } });
+  expect(shortPeriod).toHaveValue(11);
+  await act(async () => {
+    saveRequest.resolve({
+      saved: true,
+      configSnapshot: {
+        strategy: 'dual_ma',
+        hash: 'hash-late',
+        params: { short_period: 7, long_period: 20 },
+      },
+    });
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(screen.getByText('请先保存配置')).toBeInTheDocument());
+  expect(shortPeriod).toHaveValue(11);
+  expect(screen.queryByText('配置已保存')).toBeNull();
+  expect(screen.getByRole('button', { name: '预检' })).toBeDisabled();
+  await waitFor(() => expect(screen.getByRole('button', { name: '保存配置' })).toBeEnabled());
+});
+
+it('preserves edits and shows the save failure prefix on non-conflict errors', async () => {
+  vi.mocked(saveStrategyConfig)
+    .mockRejectedValueOnce(new ApiError(500, 'server down', { message: 'server down' }))
+    .mockResolvedValueOnce({
+      saved: true,
+      configSnapshot: {
+        strategy: 'dual_ma',
+        hash: 'hash-2',
+        params: { short_period: 7, long_period: 20 },
+      },
+    });
+  await renderWorkspace();
+  fillRunInputs();
+  const shortPeriod = screen.getByLabelText('短均线周期');
+  fireEvent.change(shortPeriod, { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('保存失败');
+  expect(alert).toHaveTextContent('server down');
+  expect(shortPeriod).toHaveValue(7);
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  expect(await screen.findByText('配置已保存')).toBeInTheDocument();
+  expect(saveStrategyConfig).toHaveBeenCalledTimes(2);
+});
+
+it('rejects malformed save responses without clearing edits', async () => {
+  vi.mocked(saveStrategyConfig).mockResolvedValueOnce({
+    saved: true,
+    configSnapshot: { strategy: 'dual_ma', hash: '', params: null },
+  } as unknown as Awaited<ReturnType<typeof saveStrategyConfig>>);
+  await renderWorkspace();
+  fillRunInputs();
+  const shortPeriod = screen.getByLabelText('短均线周期');
+  fireEvent.change(shortPeriod, { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('保存失败');
+  expect(shortPeriod).toHaveValue(7);
+});
+
+it('aborts loading the latest config when inputs change or the workspace unmounts', async () => {
+  const firstLatest = deferred<Awaited<ReturnType<typeof fetchStrategyConfig>>>();
+  const secondLatest = deferred<Awaited<ReturnType<typeof fetchStrategyConfig>>>();
+  let firstLatestSignal: AbortSignal | undefined;
+  let secondLatestSignal: AbortSignal | undefined;
+  vi.mocked(fetchStrategyConfig)
+    .mockResolvedValueOnce(configRecord({ short_period: 5, long_period: 20 }, 'hash-1', true))
+    .mockImplementationOnce((_name, signal) => {
+      firstLatestSignal = signal;
+      return firstLatest.promise;
+    })
+    .mockImplementationOnce((_name, signal) => {
+      secondLatestSignal = signal;
+      return secondLatest.promise;
+    });
+  vi.mocked(saveStrategyConfig).mockRejectedValueOnce(
+    new ApiError(409, 'Config hash conflict', { error: 'Config hash conflict' })
+  );
+  const view = await renderWorkspace();
+  fillRunInputs();
+  fireEvent.change(screen.getByLabelText('短均线周期'), { target: { value: '9' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: '读取最新配置' }));
+  await waitFor(() => expect(firstLatestSignal).toBeDefined());
+  expect(screen.getByText('正在读取最新配置…')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '读取最新配置' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
+  expect(firstLatestSignal?.aborted).toBe(true);
+  expect(screen.queryByText('正在读取最新配置…')).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('配置已被其他修改更新');
+  const retryLatest = screen.getByRole('button', { name: '读取最新配置' });
+  expect(retryLatest).toBeEnabled();
+  fireEvent.click(retryLatest);
+  await waitFor(() => expect(secondLatestSignal).toBeDefined());
+  view.unmount();
+  expect(secondLatestSignal?.aborted).toBe(true);
+});
+
+it('aborts in-flight read requests on invalidate, retry and unmount', async () => {
+  let coverageSignal: AbortSignal | undefined;
+  let chartSignal: AbortSignal | undefined;
+  let firstDraftSignal: AbortSignal | undefined;
+  let secondDraftSignal: AbortSignal | undefined;
+  vi.mocked(fetchResearchCoverage).mockImplementationOnce((_query, signal) => {
+    coverageSignal = signal;
+    return new Promise<ResearchCoverage>(() => {});
+  });
+  vi.mocked(preflightRun).mockResolvedValue(prepared());
+  vi.mocked(fetchRunPreview).mockImplementationOnce((_id, signal) => {
+    chartSignal = signal;
+    return new Promise<PreviewResponse>(() => {});
+  });
+  vi.mocked(fetchPreview)
+    .mockImplementationOnce((_strategy, _body, signal) => {
+      firstDraftSignal = signal;
+      return new Promise<PreviewResponse>(() => {});
+    })
+    .mockImplementationOnce((_strategy, _body, signal) => {
+      secondDraftSignal = signal;
+      return new Promise<PreviewResponse>(() => {});
+    });
+  const view = await renderWorkspace();
+  fillRunInputs();
+  fireEvent.click(screen.getByRole('button', { name: '草稿预览' }));
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  await waitFor(() => expect(coverageSignal).toBeDefined());
+  await waitFor(() => expect(chartSignal).toBeDefined());
+  expect(firstDraftSignal).toBeDefined();
+  expect(firstDraftSignal?.aborted).toBe(false);
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
+  expect(coverageSignal?.aborted).toBe(true);
+  expect(chartSignal?.aborted).toBe(true);
+  expect(firstDraftSignal?.aborted).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '草稿预览' }));
+  await waitFor(() => expect(secondDraftSignal).toBeDefined());
+  expect(secondDraftSignal?.aborted).toBe(false);
+  view.unmount();
+  expect(secondDraftSignal?.aborted).toBe(true);
 });
 
 it('keeps the prepared snapshot and start action when the formal chart fails', async () => {
@@ -392,8 +654,8 @@ it('keeps the prepared snapshot and start action when the formal chart fails', a
   expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: '重试图表' }));
   await waitFor(() => expect(fetchRunPreview).toHaveBeenCalledTimes(2));
-  expect(fetchRunPreview).toHaveBeenNthCalledWith(1, 'run-input-1');
-  expect(fetchRunPreview).toHaveBeenNthCalledWith(2, 'run-input-1');
+  expect(fetchRunPreview).toHaveBeenNthCalledWith(1, 'run-input-1', expect.any(AbortSignal));
+  expect(fetchRunPreview).toHaveBeenNthCalledWith(2, 'run-input-1', expect.any(AbortSignal));
   expect(preflightRun).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: '开始回测' }));
@@ -460,8 +722,8 @@ it('ignores a late formal chart response after the run input changes', async () 
   fireEvent.click(screen.getByRole('button', { name: '预检' }));
   expect(await screen.findByText(/new-snap/)).toBeInTheDocument();
   expect(screen.getByText('图表加载中…')).toBeInTheDocument();
-  expect(fetchRunPreview).toHaveBeenNthCalledWith(1, 'old-input');
-  expect(fetchRunPreview).toHaveBeenNthCalledWith(2, 'new-input');
+  expect(fetchRunPreview).toHaveBeenNthCalledWith(1, 'old-input', expect.any(AbortSignal));
+  expect(fetchRunPreview).toHaveBeenNthCalledWith(2, 'new-input', expect.any(AbortSignal));
   await act(async () => {
     oldChart.resolve(previewResponse('old-chart'));
   });
@@ -494,7 +756,8 @@ it('loads draft preview separately, shows an empty state, and retries draft only
       symbol: '600519.SH',
       timeframe: '1d',
       preview_params: expect.objectContaining({ short_period: 5, long_period: 20 }),
-    })
+    }),
+    expect.any(AbortSignal)
   );
   expect(screen.queryByText(/正式快照/)).toBeNull();
 });

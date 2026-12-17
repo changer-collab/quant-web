@@ -14,6 +14,7 @@ import {
 import {
   fetchStrategyConfig,
   saveStrategyConfig,
+  getConfigConflict,
   type PersistedConfigResponse,
 } from '../api/strategies-config';
 import { ApiError } from '../api/client';
@@ -238,6 +239,11 @@ type PreviewState =
   | { status: 'ready'; data: PreviewResponse }
   | { status: 'error'; error: unknown };
 
+type LatestConfigState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'error'; error: unknown };
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -270,6 +276,13 @@ function errorMessage(error: unknown, ui: UiCopy, fallback: string): string {
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === 'string' && error) return error;
   return fallback;
+}
+
+function formatDetail(prefix: string, detail: string): string {
+  const trimmed = detail.trim();
+  if (!trimmed || trimmed === prefix) return prefix;
+  const separator = /[。.!！?？:]$/.test(prefix) ? ' ' : ': ';
+  return `${prefix}${separator}${trimmed}`;
 }
 
 function preflightErrorMessage(error: unknown, ui: UiCopy, fallback: string): string {
@@ -366,7 +379,7 @@ export function RunWorkspace({
   const [params, setParams] = useState<Record<string, number>>({});
   const [draft, setDraft] = useState(defaults);
   const [saveState, setSaveState] = useState<SaveState>({ status: 'idle' });
-  const [loadingLatest, setLoadingLatest] = useState(false);
+  const [latestState, setLatestState] = useState<LatestConfigState>({ status: 'idle' });
   const [prepared, setPrepared] = useState<PreparedRun | null>(null);
   const [preflightState, setPreflightState] = useState<PreflightState>({ status: 'idle' });
   const [coverageState, setCoverageState] = useState<CoverageState>({ status: 'idle' });
@@ -381,6 +394,10 @@ export function RunWorkspace({
   const draftSeq = useRef(0);
   const saveSeq = useRef(0);
   const latestSeq = useRef(0);
+  const coverageController = useRef<AbortController | null>(null);
+  const chartController = useRef<AbortController | null>(null);
+  const draftController = useRef<AbortController | null>(null);
+  const latestController = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const seq = ++configSeq.current;
@@ -409,6 +426,25 @@ export function RunWorkspace({
     };
   }, [strategyId, configReloadKey]);
 
+  useEffect(() => {
+    return () => {
+      version.current += 1;
+      coverageSeq.current += 1;
+      chartSeq.current += 1;
+      draftSeq.current += 1;
+      latestSeq.current += 1;
+      saveSeq.current += 1;
+      coverageController.current?.abort();
+      chartController.current?.abort();
+      draftController.current?.abort();
+      latestController.current?.abort();
+      coverageController.current = null;
+      chartController.current = null;
+      draftController.current = null;
+      latestController.current = null;
+    };
+  }, []);
+
   const effective = effectiveParams(strategy, params, savedConfig?.params);
   const normalizedSaved = fillDefaults(strategy, savedConfig?.params ?? {});
   const needsSave =
@@ -419,15 +455,40 @@ export function RunWorkspace({
     unavailable: ui.release.unavailable,
   };
 
-  function clearDraftChart() {
+  function abortCoverage() {
+    coverageSeq.current += 1;
+    coverageController.current?.abort();
+    coverageController.current = null;
+  }
+
+  function abortFormalChart() {
+    chartSeq.current += 1;
+    chartController.current?.abort();
+    chartController.current = null;
+  }
+
+  function abortDraft() {
     draftSeq.current += 1;
+    draftController.current?.abort();
+    draftController.current = null;
+  }
+
+  function cancelLatest() {
+    latestSeq.current += 1;
+    latestController.current?.abort();
+    latestController.current = null;
+    setLatestState((prev) => (prev.status === 'idle' ? prev : { status: 'idle' }));
+  }
+
+  function clearDraftChart() {
+    abortDraft();
     setDraftChart({ status: 'idle' });
   }
 
   function resetPreflightStages() {
     version.current += 1;
-    coverageSeq.current += 1;
-    chartSeq.current += 1;
+    abortCoverage();
+    abortFormalChart();
     setPrepared(null);
     setPreflightState({ status: 'idle' });
     setCoverageState({ status: 'idle' });
@@ -437,16 +498,35 @@ export function RunWorkspace({
   function invalidateRunState() {
     resetPreflightStages();
     clearDraftChart();
+    cancelLatest();
+  }
+
+  function resetSaveStateAfterInputChange() {
+    setSaveState((prev) =>
+      prev.status === 'idle' || prev.status === 'saving' || prev.status === 'conflict'
+        ? prev
+        : { status: 'idle' }
+    );
+  }
+
+  function markInputsChanged() {
+    invalidateRunState();
+    resetSaveStateAfterInputChange();
   }
 
   async function runCoverage(query: ResearchCoverageQuery, requestVersion: number) {
     const seq = ++coverageSeq.current;
+    coverageController.current?.abort();
+    const controller = new AbortController();
+    coverageController.current = controller;
     setCoverageState({ status: 'loading', query });
     try {
-      const data = await fetchResearchCoverage(query);
+      const data = await fetchResearchCoverage(query, controller.signal);
+      if (coverageController.current === controller) coverageController.current = null;
       if (seq !== coverageSeq.current || requestVersion !== version.current) return;
       setCoverageState({ status: 'ready', data, query });
     } catch (error) {
+      if (coverageController.current === controller) coverageController.current = null;
       if (seq !== coverageSeq.current || requestVersion !== version.current) return;
       setCoverageState({ status: 'error', error, query });
     }
@@ -459,12 +539,17 @@ export function RunWorkspace({
 
   async function loadFormalChart(runInputId: string, requestVersion: number) {
     const seq = ++chartSeq.current;
+    chartController.current?.abort();
+    const controller = new AbortController();
+    chartController.current = controller;
     setFormalChart({ status: 'loading' });
     try {
-      const data = await fetchRunPreview(runInputId);
+      const data = await fetchRunPreview(runInputId, controller.signal);
+      if (chartController.current === controller) chartController.current = null;
       if (seq !== chartSeq.current || requestVersion !== version.current) return;
       setFormalChart({ status: 'ready', data });
     } catch (error) {
+      if (chartController.current === controller) chartController.current = null;
       if (seq !== chartSeq.current || requestVersion !== version.current) return;
       setFormalChart({ status: 'error', error });
     }
@@ -479,17 +564,26 @@ export function RunWorkspace({
     if (!draft.symbol) return;
     const seq = ++draftSeq.current;
     const requestVersion = version.current;
+    draftController.current?.abort();
+    const controller = new AbortController();
+    draftController.current = controller;
     const values = effectiveParams(strategy, params, savedConfig?.params);
     setDraftChart({ status: 'loading' });
     try {
-      const data = await fetchPreview(strategyId, {
-        symbol: draft.symbol,
-        timeframe: '1d',
-        preview_params: values,
-      });
+      const data = await fetchPreview(
+        strategyId,
+        {
+          symbol: draft.symbol,
+          timeframe: '1d',
+          preview_params: values,
+        },
+        controller.signal
+      );
+      if (draftController.current === controller) draftController.current = null;
       if (seq !== draftSeq.current || requestVersion !== version.current) return;
       setDraftChart({ status: 'ready', data });
     } catch (error) {
+      if (draftController.current === controller) draftController.current = null;
       if (seq !== draftSeq.current || requestVersion !== version.current) return;
       setDraftChart({ status: 'error', error });
     }
@@ -526,10 +620,12 @@ export function RunWorkspace({
   }
 
   async function handleSave() {
-    if (saveState.status === 'saving' || loadingLatest) return;
+    if (saveState.status === 'saving' || latestState.status === 'loading') return;
     const seq = ++saveSeq.current;
+    const requestVersion = version.current;
     const values = effectiveParams(strategy, params, savedConfig?.params);
     const expectedHash = savedConfig?.hash;
+    cancelLatest();
     setSaveState({ status: 'saving' });
     try {
       const result = await saveStrategyConfig(
@@ -541,23 +637,39 @@ export function RunWorkspace({
         { throwOnError: true }
       );
       if (seq !== saveSeq.current) return;
-      if (!result || !result.saved || !('configSnapshot' in result) || !result.configSnapshot?.hash) {
+      if (
+        !result ||
+        !result.saved ||
+        !('configSnapshot' in result) ||
+        !isRecord(result.configSnapshot) ||
+        typeof result.configSnapshot.hash !== 'string' ||
+        !result.configSnapshot.hash.trim() ||
+        !isRecord(result.configSnapshot.params)
+      ) {
         throw new Error(copyRef.current.save);
       }
-      const responseParams = isRecord(result.configSnapshot.params)
-        ? result.configSnapshot.params
-        : {};
       const nextSaved: SavedConfig = {
         persisted: true,
         hash: result.configSnapshot.hash,
-        params: { ...values, ...responseParams },
+        params: result.configSnapshot.params,
       };
       setSavedConfig(nextSaved);
+      if (requestVersion !== version.current) {
+        setSaveState((prev) => (prev.status === 'saving' ? { status: 'idle' } : prev));
+        return;
+      }
+      setParams({});
       setSaveState({ status: 'saved' });
-      invalidateRunState();
+      resetPreflightStages();
+      clearDraftChart();
     } catch (error) {
       if (seq !== saveSeq.current) return;
-      if (error instanceof ApiError && error.status === 409) {
+      if (requestVersion !== version.current) {
+        setSaveState((prev) => (prev.status === 'saving' ? { status: 'idle' } : prev));
+        return;
+      }
+      if (getConfigConflict(error)) {
+        setLatestState({ status: 'idle' });
         setSaveState({ status: 'conflict', error });
       } else {
         setSaveState({ status: 'error', error });
@@ -566,23 +678,30 @@ export function RunWorkspace({
   }
 
   async function handleLoadLatest() {
-    if (loadingLatest) return;
+    if (latestState.status === 'loading') return;
     const seq = ++latestSeq.current;
-    setLoadingLatest(true);
+    latestController.current?.abort();
+    const controller = new AbortController();
+    latestController.current = controller;
+    setLatestState({ status: 'loading' });
     try {
-      const record = await fetchStrategyConfig(strategyId, undefined, { throwOnError: true });
+      const record = await fetchStrategyConfig(strategyId, controller.signal, {
+        throwOnError: true,
+      });
+      if (latestController.current === controller) latestController.current = null;
       if (seq !== latestSeq.current) return;
       if (!record) throw new Error(copyRef.current.failed);
       setSavedConfig(deriveSavedConfig(record));
       setParams({});
       setConfigState({ status: 'ready', record });
       setSaveState({ status: 'reloaded' });
-      invalidateRunState();
+      setLatestState({ status: 'idle' });
+      resetPreflightStages();
+      clearDraftChart();
     } catch (error) {
+      if (latestController.current === controller) latestController.current = null;
       if (seq !== latestSeq.current) return;
-      setSaveState({ status: 'error', error });
-    } finally {
-      if (seq === latestSeq.current) setLoadingLatest(false);
+      setLatestState({ status: 'error', error });
     }
   }
 
@@ -600,7 +719,12 @@ export function RunWorkspace({
         {!strategy.capability?.canDiagnose && <p>{c.diagnostics}</p>}
         {configError || instruments.error ? (
           <>
-            <p role="alert">{errorMessage(configError ?? instruments.error, ui, c.failed)}</p>
+            <p role="alert">
+              {formatDetail(
+                configError ? c.configLoadFailed : c.failed,
+                errorMessage(configError ?? instruments.error, ui, c.failed)
+              )}
+            </p>
             <button
               type="button"
               onClick={() => {
@@ -630,7 +754,7 @@ export function RunWorkspace({
                       type="number"
                       value={paramInputValue(p, params, savedConfig?.params)}
                       onChange={(e) => {
-                        invalidateRunState();
+                        markInputsChanged();
                         setParams({ ...params, [p.name]: Number(e.target.value) });
                       }}
                     />
@@ -644,7 +768,7 @@ export function RunWorkspace({
                         required
                         value={draft.symbol}
                         onChange={(e) => {
-                          invalidateRunState();
+                          markInputsChanged();
                           setDraft({ ...draft, symbol: e.target.value });
                         }}
                       >
@@ -666,7 +790,7 @@ export function RunWorkspace({
                         step="any"
                         value={draft[k]}
                         onChange={(e) => {
-                          invalidateRunState();
+                          markInputsChanged();
                           setDraft({
                             ...draft,
                             [k]:
@@ -688,24 +812,24 @@ export function RunWorkspace({
                 >
                   {c.draft}
                 </button>
-              <button
-                type="button"
-                disabled={saveState.status === 'saving' || loadingLatest}
-                onClick={() => void handleSave()}
-              >
-                {c.saveConfig}
-              </button>
-              <button
-                type="submit"
-                disabled={
-                  preflightState.status === 'checking' ||
-                  needsSave ||
-                  saveState.status === 'saving' ||
-                  loadingLatest
-                }
-              >
-                {c.preflight}
-              </button>
+                <button
+                  type="button"
+                  disabled={saveState.status === 'saving' || latestState.status === 'loading'}
+                  onClick={() => void handleSave()}
+                >
+                  {c.saveConfig}
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    preflightState.status === 'checking' ||
+                    needsSave ||
+                    saveState.status === 'saving' ||
+                    latestState.status === 'loading'
+                  }
+                >
+                  {c.preflight}
+                </button>
                 <button
                   type="button"
                   disabled={!prepared || controller.busy}
@@ -716,25 +840,39 @@ export function RunWorkspace({
               </div>
             </form>
             {saveState.status === 'conflict' ? (
-              <p role="alert">
-                {c.configConflict}{' '}
+              <div>
+                <p role="alert">
+                  {c.configConflict}
+                  {latestState.status === 'error' && (
+                    <>
+                      {' '}
+                      {formatDetail(
+                        c.loadLatestFailed,
+                        errorMessage(latestState.error, ui, c.loadLatestFailed)
+                      )}
+                    </>
+                  )}
+                </p>
+                {latestState.status === 'loading' && (
+                  <p role="status">{c.loadingLatest}</p>
+                )}
                 <button
                   type="button"
-                  disabled={loadingLatest}
+                  disabled={latestState.status === 'loading'}
                   onClick={() => void handleLoadLatest()}
                 >
-                  {loadingLatest ? c.loading : c.loadLatest}
+                  {c.loadLatest}
                 </button>
-              </p>
+              </div>
             ) : saveState.status === 'error' ? (
               <p role="alert">
-                {c.save}: {errorMessage(saveState.error, ui, c.save)}
+                {formatDetail(c.save, errorMessage(saveState.error, ui, c.save))}
               </p>
             ) : saveState.status === 'saving' ? (
               <p role="status">{c.savingConfig}</p>
-            ) : saveState.status === 'saved' ? (
+            ) : saveState.status === 'saved' && !needsSave ? (
               <p role="status">{c.configSaved}</p>
-            ) : saveState.status === 'reloaded' ? (
+            ) : saveState.status === 'reloaded' && !needsSave ? (
               <p role="status">{c.configReloaded}</p>
             ) : needsSave ? (
               <p role="status">{c.saveRequired}</p>
@@ -747,8 +885,10 @@ export function RunWorkspace({
             {preflightState.status === 'ready' && <p role="status">{c.preflightPassed}</p>}
             {preflightState.status === 'failed' && (
               <p role="alert">
-                {c.preflightFailed}:{' '}
-                {preflightErrorMessage(preflightState.error, ui, c.preflightFailed)}
+                {formatDetail(
+                  c.preflightFailed,
+                  preflightErrorMessage(preflightState.error, ui, c.preflightFailed)
+                )}
               </p>
             )}
             <div className={s.row}>
@@ -768,13 +908,17 @@ export function RunWorkspace({
                 </>
               )}
               {coverageState.status === 'error' && (
-                <span>
-                  {ui.release.queryFailed}{' '}
-                  {errorMessage(coverageState.error, ui, '')}{' '}
+                <>
+                  <span>
+                    {formatDetail(
+                      ui.release.queryFailed,
+                      errorMessage(coverageState.error, ui, '')
+                    )}
+                  </span>
                   <button type="button" onClick={retryCoverage}>
                     {ui.release.retry}
                   </button>
-                </span>
+                </>
               )}
             </div>
             {prepared && (
@@ -796,12 +940,17 @@ export function RunWorkspace({
               <div>
                 {formalChart.status === 'loading' && <p role="status">{c.chartLoading}</p>}
                 {formalChart.status === 'error' && (
-                  <p role="alert">
-                    {c.chartFailed}: {errorMessage(formalChart.error, ui, c.chartFailed)}{' '}
+                  <>
+                    <p role="alert">
+                      {formatDetail(
+                        c.chartFailed,
+                        errorMessage(formalChart.error, ui, c.chartFailed)
+                      )}
+                    </p>
                     <button type="button" onClick={retryFormalChart}>
                       {c.retryChart}
                     </button>
-                  </p>
+                  </>
                 )}
                 {formalChart.status === 'ready' && (
                   <KlineChart ui={ui} language={language} previewData={formalChart.data} />
@@ -813,12 +962,17 @@ export function RunWorkspace({
                 <p>{c.draft}</p>
                 {draftChart.status === 'loading' && <p role="status">{c.draftLoading}</p>}
                 {draftChart.status === 'error' && (
-                  <p role="alert">
-                    {c.draftFailed}: {errorMessage(draftChart.error, ui, c.draftFailed)}{' '}
+                  <>
+                    <p role="alert">
+                      {formatDetail(
+                        c.draftFailed,
+                        errorMessage(draftChart.error, ui, c.draftFailed)
+                      )}
+                    </p>
                     <button type="button" onClick={() => void handleDraftPreview()}>
                       {c.retryDraft}
                     </button>
-                  </p>
+                  </>
                 )}
                 {draftChart.status === 'ready' &&
                   (Array.isArray(draftChart.data.bars) && draftChart.data.bars.length > 0 ? (

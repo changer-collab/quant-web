@@ -2040,6 +2040,9 @@ export const runCopy = {
   configConflict:
     'The saved config changed. Load the latest config, review it, then save again.',
   loadLatest: 'Load latest config',
+  loadingLatest: 'Loading latest config…',
+  loadLatestFailed: 'Failed to load latest config',
+  configLoadFailed: 'Failed to load config',
   configReloaded: 'Latest config loaded. Review it and save again.',
   saveRequired: 'Save the config first',
   chartLoading: 'Loading chart…',

@@ -35,6 +35,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isSaveResponse(value: unknown): boolean {
+  if (!isRecord(value) || typeof value.saved !== 'boolean') return false;
+  if (!isRecord(value.configSnapshot)) return false;
+  return (
+    typeof value.configSnapshot.hash === 'string' &&
+    value.configSnapshot.hash.length > 0 &&
+    isRecord(value.configSnapshot.params)
+  );
+}
+
 /** 从保存失败中识别配置哈希冲突，兼容无响应体的 409 */
 export function getConfigConflict(error: unknown): ConfigConflictDetails | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null;
@@ -83,7 +93,8 @@ export function saveStrategyConfig(
   if (typeof categoryOrConfig === 'object') {
     const request = apiPut<ApiConfigSaveResponse>(
       `/strategies/${encodeURIComponent(name)}/config`,
-      { config: categoryOrConfig, hash: subcategoryOrHash ?? '' }
+      { config: categoryOrConfig, hash: subcategoryOrHash ?? '' },
+      { validate: isSaveResponse, label: 'save strategy config' }
     );
     return options?.throwOnError ? request : request.catch(() => ({ saved: false }));
   }
@@ -95,7 +106,8 @@ export function saveStrategyConfig(
       subcategory: subcategoryOrHash ?? undefined,
       params: paramsOrVoid ?? {},
       expectedHash: expectedHash ?? undefined,
-    }
+    },
+    { validate: isSaveResponse, label: 'save strategy config' }
   );
   return options?.throwOnError ? request : request.catch(() => ({ saved: false }));
 }
