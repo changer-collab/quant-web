@@ -63,7 +63,28 @@ function isRunSummary(value: unknown): boolean {
 }
 
 function isRunDetail(value: unknown): boolean {
-  return hasStringFields(value, ['runId']);
+  if (!isRunSummary(value)) return false;
+  const record = value as Record<string, unknown>;
+  if (!isRecord(record.runInput)) return false;
+  if (record.attempts === undefined) return true;
+  return (
+    Array.isArray(record.attempts) &&
+    record.attempts.every((attempt) => hasStringFields(attempt, ['taskId', 'status']))
+  );
+}
+
+function isPreparedRun(value: unknown): boolean {
+  return hasStringFields(value, [
+    'runInputId',
+    'snapshotId',
+    'startDate',
+    'endDate',
+    'warmupStartDate',
+  ]);
+}
+
+function isRunAttempt(value: unknown): boolean {
+  return hasStringFields(value, ['runId', 'taskId', 'status']);
 }
 
 function isResearchInstrument(value: unknown): boolean {
@@ -74,20 +95,78 @@ function isResearchInstrumentList(value: unknown): boolean {
   return Array.isArray(value) && value.every(isResearchInstrument);
 }
 
+function isNullableString(value: unknown): boolean {
+  return value === null || typeof value === 'string';
+}
+
+function hasExpectedFields(value: unknown, fields: string[]): value is Record<string, unknown> {
+  return isRecord(value) && fields.every((field) => field in value);
+}
+
+function isCoverageRequested(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.start === 'string' &&
+    typeof value.end === 'string'
+  );
+}
+
+function isCoverageActual(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNullableString(value.firstDate) &&
+    isNullableString(value.lastDate) &&
+    typeof value.expectedDays === 'number' &&
+    typeof value.tradingDays === 'number' &&
+    typeof value.suspendedDays === 'number' &&
+    Array.isArray(value.missingDates) &&
+    Array.isArray(value.missingBenchmarkDates) &&
+    Array.isArray(value.unavailableDates) &&
+    Array.isArray(value.unknownYears)
+  );
+}
+
+function isCoverageLastSync(value: unknown): boolean {
+  if (value === null) return true;
+  return (
+    hasExpectedFields(value, [
+      'status',
+      'attemptedAt',
+      'lastCommittedDate',
+      'failedDate',
+      'errorCode',
+    ]) && typeof value.status === 'string'
+  );
+}
+
 function isResearchCoverage(value: unknown): boolean {
   return (
     isRecord(value) &&
     typeof value.status === 'string' &&
     typeof value.source === 'string' &&
-    isRecord(value.actual)
+    isCoverageRequested(value.requested) &&
+    isCoverageActual(value.actual) &&
+    isCoverageLastSync(value.lastSync)
   );
 }
 
-export const preflightRun = (draft: RunDraft) => apiPost<PreparedRun>('/runs/preflight', draft);
+export const preflightRun = (draft: RunDraft) =>
+  apiPost<PreparedRun>('/runs/preflight', draft, {
+    validate: isPreparedRun,
+    label: 'preflight run',
+  });
 export const startRun = (runInputId: string, idempotencyKey: string) =>
-  apiPost<RunAttempt>('/runs', { runInputId, idempotencyKey });
+  apiPost<RunAttempt>(
+    '/runs',
+    { runInputId, idempotencyKey },
+    { validate: isRunAttempt, label: 'start run' }
+  );
 export const retryRun = (runId: string, idempotencyKey: string) =>
-  apiPost<RunAttempt>('/runs/' + encodeURIComponent(runId) + '/retry', { idempotencyKey });
+  apiPost<RunAttempt>(
+    '/runs/' + encodeURIComponent(runId) + '/retry',
+    { idempotencyKey },
+    { validate: isRunAttempt, label: 'retry run' }
+  );
 export const fetchRun = (runId: string) =>
   apiGet<RunDetail>('/runs/' + encodeURIComponent(runId), {
     validate: isRunDetail,

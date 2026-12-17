@@ -62,8 +62,21 @@ function isResearchSessionDetail(value: unknown): boolean {
   return (
     isRecord(value) &&
     isResearchSession(value.session) &&
-    Array.isArray(value.events)
+    Array.isArray(value.events) &&
+    value.events.every(isResearchEvent)
   );
+}
+
+function isManualInspirationResponse(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isResearchSession(value.session) &&
+    isResearchEvent(value.event)
+  );
+}
+
+function isOkResponse(value: unknown): boolean {
+  return isRecord(value) && value.ok === true;
 }
 
 export function fetchResearchSessions(): Promise<ResearchSession[]> {
@@ -92,24 +105,45 @@ export function addManualInspiration(input: {
   title?: string;
   content: string;
 }): Promise<{ session: ResearchSession; event: ResearchEvent }> {
-  return apiPost('/research/sessions/manual-inspiration', input);
+  return apiPost<{ session: ResearchSession; event: ResearchEvent }>(
+    '/research/sessions/manual-inspiration',
+    input,
+    {
+      validate: isManualInspirationResponse,
+      label: 'manual inspiration',
+    }
+  );
 }
 
 export function updateResearchSession(
   id: string,
   update: { title?: string; candidate?: ResearchCandidate }
 ): Promise<ResearchSession> {
-  return apiPut<ResearchSession>(`/research/sessions/${id}`, update);
+  return apiPut<ResearchSession>(`/research/sessions/${id}`, update, {
+    validate: isResearchSession,
+    label: 'update research session',
+  });
 }
 
 export function finishResearchSession(id: string): Promise<ResearchSession> {
-  return apiPost<ResearchSession>(`/research/sessions/${id}/finish`);
+  return apiPost<ResearchSession>(`/research/sessions/${id}/finish`, undefined, {
+    validate: isResearchSession,
+    label: 'finish research session',
+  });
 }
 
 export function excludeResearchEvent(sessionId: string, eventId: string): Promise<{ ok: true }> {
-  return apiPost<{ ok: true }>(`/research/sessions/${sessionId}/events/${eventId}/exclude`);
+  return apiPost<{ ok: true }>(
+    `/research/sessions/${sessionId}/events/${eventId}/exclude`,
+    undefined,
+    { validate: isOkResponse, label: 'exclude research event' }
+  );
 }
 
 export function assignResearchEvent(sessionId: string, eventId: string): Promise<{ ok: true }> {
-  return apiPost<{ ok: true }>(`/research/sessions/${sessionId}/events/${eventId}/assign`);
+  return apiPost<{ ok: true }>(
+    `/research/sessions/${sessionId}/events/${eventId}/assign`,
+    undefined,
+    { validate: isOkResponse, label: 'assign research event' }
+  );
 }

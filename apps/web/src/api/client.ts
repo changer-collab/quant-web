@@ -12,6 +12,7 @@ export type ApiErrorKind =
   | 'http'
   | 'network'
   | 'timeout'
+  | 'aborted'
   | 'response';
 
 export interface ApiErrorIssue {
@@ -31,6 +32,8 @@ export interface ApiErrorBody {
 export interface ApiRequestOptions {
   /** 覆盖默认超时时间，主要用于测试或特殊请求 */
   timeoutMs?: number;
+  /** 调用方取消信号；与内部超时信号组合，取消不会被误报为超时 */
+  signal?: AbortSignal;
   /** 响应结构校验；返回 false 时抛出 response 类 ApiError */
   validate?: (value: unknown) => boolean;
   /** 校验失败时用于定位端点的标签 */
@@ -96,47 +99,99 @@ function isAbortError(error: unknown): boolean {
   return name === 'AbortError' || name === 'TimeoutError';
 }
 
-function transportError(error: unknown, aborted: boolean, timeoutMs: number): ApiError {
-  if (aborted || isAbortError(error)) {
-    return new ApiError(0, `请求超时（${timeoutMs}ms），请稍后重试。`, undefined, 'timeout');
-  }
-  return new ApiError(0, '网络连接失败，请检查网络后重试。', undefined, 'network');
+type AbortReason = 'timeout' | 'aborted' | null;
+
+interface RequestContext {
+  signal: AbortSignal;
+  transportError: (error?: unknown) => ApiError;
+  cleanup: () => void;
 }
 
-function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+function createRequestContext(
+  externalSignal: AbortSignal | undefined,
+  timeoutMs: number
+): RequestContext {
   const controller = new AbortController();
-  return new Promise<Response>((resolve, reject) => {
+  let abortReason: AbortReason = null;
+
+  const onExternalAbort = () => {
+    if (abortReason !== null) return;
+    abortReason = 'aborted';
+    controller.abort();
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      abortReason = 'aborted';
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timer = setTimeout(() => {
+    if (abortReason !== null) return;
+    abortReason = 'timeout';
+    controller.abort();
+  }, timeoutMs);
+
+  const cleanup = () => {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  };
+
+  const transportError = (error?: unknown): ApiError => {
+    if (abortReason === 'timeout') {
+      return new ApiError(0, `请求超时（${timeoutMs}ms），请稍后重试。`, undefined, 'timeout');
+    }
+    if (abortReason === 'aborted' || isAbortError(error)) {
+      return new ApiError(0, '请求已取消。', undefined, 'aborted');
+    }
+    return new ApiError(0, '网络连接失败，请检查网络后重试。', undefined, 'network');
+  };
+
+  return {
+    signal: controller.signal,
+    transportError,
+    cleanup,
+  };
+}
+
+function runWithContext<T>(work: Promise<T>, ctx: RequestContext): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
     let settled = false;
-    let timedOut = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let onAbort: () => void = () => {};
+
     const finish = (action: () => void) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      ctx.signal.removeEventListener('abort', onAbort);
       action();
     };
-    const timeout = () =>
-      new ApiError(0, `请求超时（${timeoutMs}ms），请稍后重试。`, undefined, 'timeout');
 
-    timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-      finish(() => reject(timeout()));
-    }, timeoutMs);
+    onAbort = () => {
+      finish(() => reject(ctx.transportError()));
+    };
 
-    let pending: Promise<Response>;
-    try {
-      pending = Promise.resolve(fetch(url, { ...init, signal: controller.signal }));
-    } catch (error) {
-      finish(() => reject(transportError(error, timedOut || controller.signal.aborted, timeoutMs)));
+    if (ctx.signal.aborted) {
+      work.then(
+        () => undefined,
+        () => undefined
+      );
+      onAbort();
       return;
     }
-    pending.then(
-      (response) => finish(() => resolve(response)),
-      (error) =>
-        finish(() =>
-          reject(transportError(error, timedOut || controller.signal.aborted, timeoutMs))
-        )
+
+    ctx.signal.addEventListener('abort', onAbort, { once: true });
+    work.then(
+      (value) => finish(() => resolve(value)),
+      (error) => {
+        if (error instanceof ApiError) {
+          finish(() => reject(error));
+        } else {
+          finish(() => reject(ctx.transportError(error)));
+        }
+      }
     );
   });
 }
@@ -162,19 +217,16 @@ function serverMessage(body: ApiErrorBody | undefined): string | undefined {
   return typeof message === 'string' && message.trim() ? message : undefined;
 }
 
-type ResponseMode = 'json' | 'optional-json' | 'none';
+type ResponseMode = 'json' | 'none';
 
-async function request<T>(
+async function performRequest<T>(
   path: string,
   init: RequestInit,
   mode: ResponseMode,
-  options?: ApiRequestOptions
+  options: ApiRequestOptions | undefined,
+  ctx: RequestContext
 ): Promise<T> {
-  const res = await fetchWithTimeout(
-    `${API_BASE}${path}`,
-    init,
-    options?.timeoutMs ?? API_TIMEOUT_MS
-  );
+  const res = await fetch(`${API_BASE}${path}`, { ...init, signal: ctx.signal });
   if (!res.ok) {
     const body = await readErrorBody(res);
     const kind = kindForStatus(res.status);
@@ -187,9 +239,6 @@ async function request<T>(
   }
 
   const text = await res.text();
-  if (mode === 'optional-json' && text.trim() === '') {
-    return undefined as T;
-  }
   if (text.trim() === '') {
     throw responseError(res.status, 'INVALID_JSON', `服务端返回了空的 JSON 响应（${path}）。`);
   }
@@ -219,11 +268,34 @@ async function request<T>(
     }
     if (!valid) {
       const target = options.label ? `（${options.label}）` : '';
-      throw responseError(res.status, 'INVALID_STRUCTURE', `服务端返回的数据结构不符合预期${target}。`);
+      throw responseError(
+        res.status,
+        'INVALID_STRUCTURE',
+        `服务端返回的数据结构不符合预期${target}。`
+      );
     }
   }
 
   return data as T;
+}
+
+async function request<T>(
+  path: string,
+  init: RequestInit,
+  mode: ResponseMode,
+  options?: ApiRequestOptions
+): Promise<T> {
+  const timeoutMs = options?.timeoutMs ?? API_TIMEOUT_MS;
+  const ctx = createRequestContext(options?.signal, timeoutMs);
+  try {
+    if (ctx.signal.aborted) {
+      throw ctx.transportError();
+    }
+    const work = performRequest<T>(path, init, mode, options, ctx);
+    return await runWithContext(work, ctx);
+  } finally {
+    ctx.cleanup();
+  }
 }
 
 export async function apiGet<T>(path: string, options?: ApiRequestOptions): Promise<T> {
@@ -242,7 +314,7 @@ export async function apiPost<T>(
       headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
     },
-    'optional-json',
+    'json',
     options
   );
 }
@@ -259,7 +331,7 @@ export async function apiPut<T>(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     },
-    'optional-json',
+    'json',
     options
   );
 }

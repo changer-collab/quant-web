@@ -282,4 +282,72 @@ describe('useApi', () => {
     expect(result.current.data).toBe('b');
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+
+  it('aborts in-flight requests on unmount and ignores reload afterwards', async () => {
+    const pending = deferred<string>();
+    let signal: AbortSignal | undefined;
+    const fetcher = vi.fn((nextSignal?: AbortSignal) => {
+      signal = nextSignal;
+      return pending.promise;
+    });
+    const { result, unmount } = renderHook(() => useApi(fetcher));
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(signal?.aborted).toBe(false);
+    const reload = result.current.reload;
+
+    unmount();
+    expect(signal?.aborted).toBe(true);
+
+    await act(async () => {
+      await reload();
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('aborts previous requests on key changes and when a new reload starts', async () => {
+    const pending = [deferred<string>(), deferred<string>(), deferred<string>()];
+    const signals: AbortSignal[] = [];
+    let call = 0;
+    let key = 'a';
+    const fetcher = vi.fn((signal?: AbortSignal) => {
+      signals.push(signal!);
+      return pending[call++].promise;
+    });
+    const { result, rerender } = renderHook(() => useApi(fetcher, true, key));
+
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+
+    key = 'b';
+    rerender();
+    expect(signals[0].aborted).toBe(true);
+    expect(signals).toHaveLength(2);
+    expect(signals[1].aborted).toBe(false);
+
+    let latest!: Promise<void>;
+    act(() => {
+      latest = result.current.reload();
+    });
+    expect(signals[1].aborted).toBe(true);
+    expect(signals).toHaveLength(3);
+    expect(signals[2].aborted).toBe(false);
+
+    await act(async () => {
+      pending[2].resolve('B2');
+      await latest;
+    });
+    expect(result.current.data).toBe('B2');
+  });
+
+  it('preserves a message from plain object rejections', async () => {
+    const { result } = renderHook(() =>
+      useApi<string>(() => Promise.reject({ message: 'plain failure' }))
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBeInstanceOf(Error);
+    expect(result.current.error?.message).toBe('plain failure');
+    expect(result.current.status).toBe('error');
+  });
 });

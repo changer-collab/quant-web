@@ -44,17 +44,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function hasStringFields(value: unknown, fields: string[]): boolean {
+  return isRecord(value) && fields.every((field) => typeof value[field] === 'string');
+}
+
 function isTask(value: unknown): boolean {
   return (
-    isRecord(value) &&
-    typeof value.id === 'string' &&
-    typeof value.status === 'string' &&
-    typeof value.type === 'string'
+    hasStringFields(value, ['id', 'status', 'type']) && isRecord((value as ApiTask).payload)
   );
 }
 
 function isTaskDetail(value: unknown): boolean {
-  return isRecord(value) && typeof value.id === 'string';
+  return isTask(value);
+}
+
+function isSubmitBacktestResponse(value: unknown): boolean {
+  return hasStringFields(value, ['id', 'status']);
+}
+
+function isSubmitFactorEvalResponse(value: unknown): boolean {
+  return hasStringFields(value, ['taskId', 'status']);
 }
 
 export function fetchTasks(type?: ApiTaskType): Promise<ApiTask[]> {
@@ -82,14 +91,22 @@ export function submitBacktest(payload: {
   endTs?: number;
   configSnapshot?: ConfigSnapshot;
 }): Promise<{ id: string; status: ApiTaskStatus }> {
-  return apiPost<{ id: string; status: ApiTaskStatus }>('/tasks', { type: 'backtest', payload });
+  return apiPost<{ id: string; status: ApiTaskStatus }>(
+    '/tasks',
+    { type: 'backtest', payload },
+    { validate: isSubmitBacktestResponse, label: 'submit backtest' }
+  );
 }
 
 export function submitFactorEval(
   factorId: string,
   symbol?: string
 ): Promise<{ taskId: string; status: ApiTaskStatus }> {
-  return apiPost(`/factors/${factorId}/evaluate`, { symbol });
+  return apiPost<{ taskId: string; status: ApiTaskStatus }>(
+    `/factors/${factorId}/evaluate`,
+    { symbol },
+    { validate: isSubmitFactorEvalResponse, label: 'factor evaluation' }
+  );
 }
 
 /** 打开 SSE 连接，返回关闭函数 */

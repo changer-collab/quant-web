@@ -40,12 +40,20 @@ function initialState<T>(autoLoad: boolean): InternalState<T> {
 function toError(error: unknown): ApiStateError {
   if (error instanceof ApiError) return error;
   if (error instanceof Error) return error as ApiStateError;
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'message' in error &&
+    typeof (error as { message?: unknown }).message === 'string'
+  ) {
+    return new Error((error as { message: string }).message);
+  }
   return new Error(typeof error === 'string' ? error : 'Unknown error');
 }
 
 /** 通用 API 请求 hook，支持自动加载、手动刷新与请求键隔离 */
 export function useApi<T>(
-  fetcher: () => Promise<T>,
+  fetcher: (signal?: AbortSignal) => Promise<T>,
   autoLoad = true,
   requestKey?: string
 ): ApiState<T> {
@@ -54,6 +62,7 @@ export function useApi<T>(
 
   const mountedRef = useRef(true);
   const sequenceRef = useRef(0);
+  const activeControllerRef = useRef<AbortController | null>(null);
   const lastKeyRef = useRef(requestKey);
   const [state, setState] = useState<InternalState<T>>(() => initialState<T>(autoLoad));
 
@@ -65,7 +74,11 @@ export function useApi<T>(
   }
 
   const load = useCallback(async () => {
+    if (!mountedRef.current) return;
     const sequence = ++sequenceRef.current;
+    activeControllerRef.current?.abort();
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
     setState((prev) => ({
       ...prev,
       loading: true,
@@ -73,7 +86,8 @@ export function useApi<T>(
       status: 'loading',
     }));
     try {
-      const data = await fetcherRef.current();
+      const data = await fetcherRef.current(controller.signal);
+      if (activeControllerRef.current === controller) activeControllerRef.current = null;
       if (!mountedRef.current || sequence !== sequenceRef.current) return;
       setState({
         data,
@@ -83,6 +97,7 @@ export function useApi<T>(
         loaded: true,
       });
     } catch (err) {
+      if (activeControllerRef.current === controller) activeControllerRef.current = null;
       if (!mountedRef.current || sequence !== sequenceRef.current) return;
       const error = toError(err);
       setState((prev) => ({
@@ -99,11 +114,18 @@ export function useApi<T>(
     return () => {
       mountedRef.current = false;
       sequenceRef.current += 1;
+      activeControllerRef.current?.abort();
+      activeControllerRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     if (autoLoad) void load();
+    return () => {
+      sequenceRef.current += 1;
+      activeControllerRef.current?.abort();
+      activeControllerRef.current = null;
+    };
   }, [autoLoad, requestKey, load]);
 
   return {

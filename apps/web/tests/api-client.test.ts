@@ -5,19 +5,27 @@ import {
   apiDelete,
   apiGet,
   apiPost,
+  apiPut,
   getApiErrorKind,
   isApiError,
   type ApiErrorKind,
 } from '../src/api/client';
 import { fetchStrategies } from '../src/api/strategies';
-import { fetchRuns, fetchInstruments, fetchResearchCoverage } from '../src/api/runs';
+import {
+  fetchRun,
+  fetchRuns,
+  fetchInstruments,
+  fetchResearchCoverage,
+  preflightRun,
+  startRun,
+} from '../src/api/runs';
 import { fetchReports, fetchReport } from '../src/api/reports';
 import {
   fetchResearchSessions,
   fetchUnassignedResearchEvents,
   fetchResearchSession,
 } from '../src/api/research';
-import { fetchTasks, fetchTask } from '../src/api/tasks';
+import { fetchTasks, fetchTask, submitBacktest } from '../src/api/tasks';
 
 function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -26,10 +34,12 @@ function jsonResponse(data: unknown, status = 200) {
   });
 }
 
-function stubFetch(response: Response | (() => Response | Promise<Response>)) {
-  const fetchMock = vi.fn(() =>
-    typeof response === 'function' ? Promise.resolve(response()) : Promise.resolve(response)
-  );
+function stubFetch(responseOrFactory: Response | (() => Response | Promise<Response>)) {
+  const fetchMock = vi.fn(() => {
+    const response =
+      typeof responseOrFactory === 'function' ? responseOrFactory() : responseOrFactory.clone();
+    return Promise.resolve(response);
+  });
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
@@ -210,6 +220,34 @@ describe('api client protocol errors', () => {
       expect.objectContaining({ method: 'POST', signal: expect.any(AbortSignal) })
     );
   });
+
+  it('rejects empty 200 response bodies for writes instead of returning undefined', async () => {
+    stubFetch(
+      () =>
+        new Response('', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+    );
+    const postError = await expectApiError(apiPost('/tasks', {}), {
+      kind: 'response',
+      status: 200,
+    });
+    expect(postError.body?.code).toBe('INVALID_JSON');
+
+    stubFetch(
+      () =>
+        new Response('', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+    );
+    const putError = await expectApiError(apiPut('/config', {}), {
+      kind: 'response',
+      status: 200,
+    });
+    expect(putError.body?.code).toBe('INVALID_JSON');
+  });
 });
 
 describe('api client transport errors', () => {
@@ -243,6 +281,69 @@ describe('api client transport errors', () => {
     expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('keeps the timeout active while reading a stalled response body', async () => {
+    vi.useFakeTimers();
+    let requestSignal: AbortSignal | undefined;
+    const stream = new ReadableStream({ start() {} });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+        requestSignal = init?.signal ?? undefined;
+        return Promise.resolve(
+          new Response(stream, {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
+      })
+    );
+
+    const request = apiGet('/stalled-body');
+    const assertion = expectApiError(request, { kind: 'timeout', status: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requestSignal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(API_TIMEOUT_MS);
+    const error = await assertion;
+    expect(error.message).toMatch(/超时|timeout/u);
+    expect(requestSignal?.aborted).toBe(true);
+  });
+
+  it('classifies external AbortSignal cancellation separately from timeout', async () => {
+    let fetchSignal: AbortSignal | undefined;
+    const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      fetchSignal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+        if (fetchSignal?.aborted) onAbort();
+        else fetchSignal?.addEventListener('abort', onAbort, { once: true });
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AbortController();
+    const request = apiGet('/cancelled', { signal: controller.signal });
+    await Promise.resolve();
+    controller.abort();
+
+    const error = await expectApiError(request, { kind: 'aborted', status: 0 });
+    expect(error.kind).not.toBe('timeout');
+    expect(error.message).toMatch(/取消|abort/iu);
+    expect(fetchSignal?.aborted).toBe(true);
+  });
+
+  it('rejects pre-aborted external signals without starting a fetch', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AbortController();
+    controller.abort();
+
+    const error = await expectApiError(apiGet('/pre-aborted', { signal: controller.signal }), {
+      kind: 'aborted',
+      status: 0,
+    });
+    expect(error.kind).not.toBe('timeout');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('classifies rejected fetch promises as network errors', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     const error = await expectApiError(apiGet('/offline'), {
@@ -251,6 +352,20 @@ describe('api client transport errors', () => {
     });
     expect(error.message).toMatch(/网络|network/u);
     expect(error.body).toBeUndefined();
+  });
+
+  it('classifies synchronous fetch throws as network errors', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => {
+        throw new Error('sync failure');
+      })
+    );
+    const error = await expectApiError(apiGet('/sync-failure'), {
+      kind: 'network',
+      status: 0,
+    });
+    expect(error.message).toMatch(/网络|network/u);
   });
 });
 
@@ -357,7 +472,17 @@ describe('api endpoint structural validation', () => {
           symbol: '600519.SH',
           benchmark: '000300.SH',
           requested: { start: '2026-01-01', end: '2026-01-02' },
-          actual: {},
+          actual: {
+            firstDate: '2026-01-01',
+            lastDate: '2026-01-02',
+            expectedDays: 2,
+            tradingDays: 2,
+            suspendedDays: 0,
+            missingDates: [],
+            missingBenchmarkDates: [],
+            unavailableDates: [],
+            unknownYears: [],
+          },
           lastSync: null,
         });
       }
@@ -417,5 +542,118 @@ describe('api endpoint structural validation', () => {
       status: 200,
     });
     expect(instrumentsError.body?.code).toBe('INVALID_STRUCTURE');
+  });
+
+  it('rejects coverage payloads with incomplete nested fields', async () => {
+    stubFetch(
+      jsonResponse({
+        status: 'covered',
+        source: 'aistock',
+        requested: { start: '2026-01-01', end: '2026-01-02' },
+        actual: {
+          firstDate: null,
+          lastDate: null,
+          expectedDays: 0,
+          tradingDays: 0,
+          suspendedDays: 0,
+          missingDates: [],
+          missingBenchmarkDates: [],
+          unavailableDates: [],
+        },
+        lastSync: null,
+      })
+    );
+    const error = await expectApiError(
+      fetchResearchCoverage({
+        symbol: '600519.SH',
+        benchmark: '000300.SH',
+        start: '2026-01-01',
+        end: '2026-01-02',
+      }),
+      { kind: 'response', status: 200 }
+    );
+    expect(error.body?.code).toBe('INVALID_STRUCTURE');
+  });
+
+  it('rejects tasks without payload records and malformed run attempts', async () => {
+    stubFetch(jsonResponse([{ id: 'task-1', type: 'backtest', status: 'pending' }]));
+    const taskError = await expectApiError(fetchTasks(), { kind: 'response', status: 200 });
+    expect(taskError.body?.code).toBe('INVALID_STRUCTURE');
+
+    stubFetch(
+      jsonResponse({
+        runId: 'run-1',
+        taskId: 'task-1',
+        strategyId: 'dual_ma',
+        status: 'completed',
+        runInput: {},
+        attempts: [{ taskId: 'task-1' }],
+      })
+    );
+    const runError = await expectApiError(fetchRun('run-1'), {
+      kind: 'response',
+      status: 200,
+    });
+    expect(runError.body?.code).toBe('INVALID_STRUCTURE');
+  });
+
+  it('rejects research session details with non-array or malformed events', async () => {
+    stubFetch(
+      jsonResponse({
+        session: { id: 'rs-1', strategy: 'dual_ma', status: 'collecting' },
+        events: {},
+      })
+    );
+    const nonArrayError = await expectApiError(fetchResearchSession('rs-1'), {
+      kind: 'response',
+      status: 200,
+    });
+    expect(nonArrayError.body?.code).toBe('INVALID_STRUCTURE');
+
+    stubFetch(
+      jsonResponse({
+        session: { id: 'rs-1', strategy: 'dual_ma', status: 'collecting' },
+        events: [{ id: 'ev-1' }],
+      })
+    );
+    const malformedEventError = await expectApiError(fetchResearchSession('rs-1'), {
+      kind: 'response',
+      status: 200,
+    });
+    expect(malformedEventError.body?.code).toBe('INVALID_STRUCTURE');
+  });
+
+  it('validates write response structures for run and task submission endpoints', async () => {
+    const draft = {
+      strategyId: 'dual_ma',
+      configHash: 'hash',
+      symbol: '600519.SH',
+      benchmark: '000300.SH',
+      startDate: '2026-01-01',
+      endDate: '2026-01-02',
+      initialCash: 100000,
+      commissionRate: 0.0003,
+      minCommission: 5,
+      stampTaxRate: 0.0005,
+      slippageRate: 0,
+      participationRate: 0.1,
+    };
+
+    stubFetch(jsonResponse({ runInputId: 'input-1' }));
+    const preflightError = await expectApiError(preflightRun(draft), {
+      kind: 'response',
+      status: 200,
+    });
+    expect(preflightError.body?.code).toBe('INVALID_STRUCTURE');
+
+    stubFetch(jsonResponse({ runId: 'run-1', taskId: 'task-1', status: 'pending' }));
+    await expect(startRun('input-1', 'key-1')).resolves.toMatchObject({ runId: 'run-1' });
+
+    stubFetch(jsonResponse({ status: 'pending' }));
+    const submitError = await expectApiError(
+      submitBacktest({ strategy: 'dual_ma', symbol: '600519.SH', timeframe: '1d' }),
+      { kind: 'response', status: 200 }
+    );
+    expect(submitError.body?.code).toBe('INVALID_STRUCTURE');
   });
 });
