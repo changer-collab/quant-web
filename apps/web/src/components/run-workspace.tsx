@@ -182,22 +182,29 @@ export function RunStatus({
       ) : (
         <>
           <div className={s.row}>
-            <a
-              className={buttons.secondaryAction}
-              href={hrefFor({ page: 'backtest', runId: run.runId })}
-            >
-              {c.run}
-            </a>
             <strong>{run.status}</strong>
             {busy && (progress == null ? c.running : progress + '%')}
-            {run.reportId && (
+            {run.status === 'completed' && run.reportId ? (
+              <a
+                className={`${buttons.primaryAction} ${s.primaryLink}`}
+                href={hrefFor({ page: 'backtest', reportId: run.reportId })}
+              >
+                {c.viewReport}
+              </a>
+            ) : run.reportId ? (
               <a
                 className={buttons.secondaryAction}
                 href={hrefFor({ page: 'backtest', reportId: run.reportId })}
               >
                 {c.report}
               </a>
-            )}
+            ) : null}
+            <a
+              className={buttons.secondaryAction}
+              href={hrefFor({ page: 'backtest', runId: run.runId })}
+            >
+              {c.run}
+            </a>
             {run.status === 'failed' &&
               run.retryable === true &&
               (!taskId || taskId === run.taskId) && (

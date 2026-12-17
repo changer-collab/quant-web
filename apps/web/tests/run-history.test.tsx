@@ -1,6 +1,14 @@
-import { fetchReport } from '../src/api/reports';
+import { fetchReport, type ApiReportDetail } from '../src/api/reports';
 vi.mock('../src/api/reports', () => ({ fetchReport: vi.fn().mockResolvedValue(null) }));
-import { act, fireEvent, render, screen, waitFor, renderHook } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  renderHook,
+  within,
+} from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { RunPage, RunWorkspace } from '../src/components/run-workspace';
 import { PersistedReport } from '../src/components/persisted-report';
@@ -186,10 +194,9 @@ it('opens both attempts and the persisted report without streaming a terminal ta
     'href',
     '?page=jobs&taskId=t2'
   );
-  expect(screen.getByRole('link', { name: '回测报告' })).toHaveAttribute(
-    'href',
-    '?page=backtest&reportId=report-1'
-  );
+  const reportLink = screen.getByRole('link', { name: '查看回测报告' });
+  expect(reportLink).toHaveAttribute('href', '?page=backtest&reportId=report-1');
+  expect(reportLink.className).toContain('primaryAction');
   expect(streamTask).not.toHaveBeenCalled();
 });
 it('shows a classified run detail error and retries only GET for the same run', async () => {
@@ -209,7 +216,7 @@ it('shows a classified run detail error and retries only GET for the same run', 
   expect(alert).not.toHaveTextContent('forbidden');
   expect(fetchRun).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  expect(await screen.findByRole('link', { name: '回测报告' })).toHaveAttribute(
+  expect(await screen.findByRole('link', { name: '查看回测报告' })).toHaveAttribute(
     'href',
     '?page=backtest&reportId=report-1'
   );
@@ -366,7 +373,7 @@ it('keeps loaded run details when the task read fails and retries only the task 
   const close = vi.fn();
   vi.mocked(streamTask).mockReturnValue(close);
   render(<RunPage runId="r1" navigate={vi.fn()} language="zh" />);
-  expect(await screen.findByRole('link', { name: '回测报告' })).toHaveAttribute(
+  expect(await screen.findByRole('link', { name: '查看回测报告' })).toHaveAttribute(
     'href',
     '?page=backtest&reportId=report-1'
   );
@@ -381,7 +388,7 @@ it('keeps loaded run details when the task read fails and retries only the task 
   expect(vi.mocked(fetchTask).mock.calls[1][0]).toBe('t2');
   expect(streamTask).toHaveBeenCalledWith('t2', expect.any(Function), expect.any(Function));
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.getByRole('link', { name: '回测报告' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: '查看回测报告' })).toHaveAttribute(
     'href',
     '?page=backtest&reportId=report-1'
   );
@@ -418,7 +425,7 @@ it('keeps loaded run details visible when a later run refresh fails', async () =
   );
   expect(screen.getByRole('link', { name: '运行过程 · 第 2 次尝试' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  expect(await screen.findByRole('link', { name: '回测报告' })).toBeInTheDocument();
+  expect(await screen.findByRole('link', { name: '查看回测报告' })).toBeInTheDocument();
   expect(fetchRun).toHaveBeenCalledTimes(3);
 });
 
@@ -577,15 +584,338 @@ it('keeps real zero fees and distinguishes unavailable win rate', () => {
       }}
     />
   );
-  expect(screen.getByText('0')).toBeDefined();
+  expect(screen.getByText('累计收益').closest('div')).toHaveTextContent('0.00%');
+  expect(screen.getByText('基准收益').closest('div')).toHaveTextContent('0.00%');
+  expect(screen.getByText('费用').closest('div')).toHaveTextContent('0');
+  expect(screen.getByText('胜率').closest('div')).toHaveTextContent('未计算');
+  expect(screen.getAllByText('未计算').length).toBeGreaterThan(0);
   expect(screen.getByText('30000')).toBeDefined();
-  expect(screen.getByText('未计算')).toBeDefined();
   expect(screen.getByRole('heading', { name: '回测报告 · Dual · 600519.SH' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: '运行过程' })).toHaveAttribute(
     'href',
     '?page=jobs&taskId=t2'
   );
 });
+
+function persistedReport(overrides: Partial<ApiReportDetail> = {}): ApiReportDetail {
+  return {
+    id: 'report-1',
+    taskId: 't2',
+    strategyName: 'dual_ma',
+    symbol: '600519.SH',
+    timeframe: '1d',
+    createdAt: 1,
+    totalReturn: 0.1,
+    annualizedReturn: 0.2,
+    sharpeRatio: 1.1,
+    maxDrawdown: 0.05,
+    winRate: 0.5,
+    totalTrades: 4,
+    reportData: {},
+    ...overrides,
+  };
+}
+
+it('renders persisted order and trade tables with linked IDs, reasons and zero values', () => {
+  const { container } = render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({
+        reportData: {
+          runInput: { initialCash: 100000, strategyId: 'dual_ma' },
+          metrics: {
+            totalReturn: 0.1234,
+            annualizedReturn: 0.0567,
+            benchmarkReturn: 0.0456,
+            maxDrawdown: 0.0821,
+            totalFees: 12.34,
+            totalTrades: 3,
+            tradeWinRate: 0.5,
+          },
+          orders: [
+            {
+              id: 'order-1',
+              symbol: '600519.SH',
+              side: 'buy',
+              type: 'market',
+              quantity: 100,
+              submittedDate: '2024-01-02',
+              attemptDate: '2024-01-03',
+              status: 'filled',
+              reason: null,
+              filledQty: 100,
+              strategyReason: 'golden cross',
+            },
+            {
+              id: 'order-2',
+              symbol: '600519.SH',
+              side: 'buy',
+              type: 'market',
+              quantity: 200,
+              submittedDate: '2024-01-04',
+              attemptDate: '2024-01-05',
+              status: 'rejected',
+              reason: 'insufficient_cash',
+              filledQty: 0,
+              strategyReason: 'golden cross',
+            },
+            {
+              id: 'order-3',
+              symbol: '600519.SH',
+              side: 'sell',
+              type: 'market',
+              quantity: 100,
+              submittedDate: '2024-01-08',
+              attemptDate: null,
+              status: 'expired',
+              reason: 'outside_run_range',
+              filledQty: 0,
+              strategyReason: 'death cross',
+            },
+          ],
+          trades: [
+            {
+              id: 'trade-1',
+              orderId: 'order-1',
+              symbol: '600519.SH',
+              side: 'buy',
+              date: '2024-01-03',
+              price: 1500.5,
+              quantity: 100,
+              commission: 5,
+              stampTax: 0,
+              totalFees: 5,
+            },
+          ],
+        },
+      })}
+    />
+  );
+
+  const ordersTable = screen.getByRole('table', { name: '委托' });
+  const tradesTable = screen.getByRole('table', { name: '成交' });
+  const orderHeaders = within(ordersTable)
+    .getAllByRole('columnheader')
+    .map((header) => header.textContent);
+  expect(orderHeaders).toEqual([
+    '委托 ID',
+    '提交日期',
+    '尝试日期',
+    '方向',
+    '委托量',
+    '已成交量',
+    '状态',
+    '原因',
+  ]);
+  const tradeHeaders = within(tradesTable)
+    .getAllByRole('columnheader')
+    .map((header) => header.textContent);
+  expect(tradeHeaders).toEqual([
+    '日期',
+    '方向',
+    '成交价',
+    '成交量',
+    '佣金',
+    '印花税',
+    '费用合计',
+    '关联委托 ID',
+  ]);
+
+  const orderRows = within(ordersTable).getAllByRole('row');
+  expect(orderRows).toHaveLength(4);
+  expect(within(orderRows[1]).getByText('order-1')).toBeInTheDocument();
+  expect(within(orderRows[1]).getByText('2024-01-02')).toBeInTheDocument();
+  expect(within(orderRows[1]).getByText('2024-01-03')).toBeInTheDocument();
+  expect(within(orderRows[1]).getByText('buy')).toBeInTheDocument();
+  expect(within(orderRows[1]).getAllByText('100')).toHaveLength(2);
+  expect(within(orderRows[1]).getByText('filled')).toBeInTheDocument();
+  expect(within(orderRows[1]).getByText('—')).toBeInTheDocument();
+  expect(within(orderRows[2]).getByText('rejected')).toBeInTheDocument();
+  expect(within(orderRows[2]).getByText('insufficient_cash')).toBeInTheDocument();
+  expect(within(orderRows[2]).getByText('0')).toHaveTextContent('0');
+  expect(within(orderRows[3]).getByText('expired')).toBeInTheDocument();
+  expect(within(orderRows[3]).getByText('outside_run_range')).toBeInTheDocument();
+  expect(within(orderRows[3]).getAllByText('—')).toHaveLength(1);
+  expect(within(orderRows[3]).getByText('0')).toHaveTextContent('0');
+
+  const tradeRows = within(tradesTable).getAllByRole('row');
+  expect(tradeRows).toHaveLength(2);
+  expect(within(tradeRows[1]).getByText('order-1')).toBeInTheDocument();
+  expect(within(tradeRows[1]).getByText('2024-01-03')).toBeInTheDocument();
+  expect(within(tradeRows[1]).getByText('buy')).toBeInTheDocument();
+  expect(within(tradeRows[1]).getByText('1500.5')).toBeInTheDocument();
+  expect(within(tradeRows[1]).getByText('100')).toBeInTheDocument();
+  expect(within(tradeRows[1]).getAllByText('5')).toHaveLength(2);
+  expect(within(tradeRows[1]).getByText('0')).toHaveTextContent('0');
+
+  expect(container.querySelectorAll('[class*="tableScroll"]')).toHaveLength(2);
+  expect(screen.getByText('累计收益').closest('div')).toHaveTextContent('12.34%');
+  expect(screen.getByText('年化收益').closest('div')).toHaveTextContent('5.67%');
+  expect(screen.getByText('基准收益').closest('div')).toHaveTextContent('4.56%');
+  expect(screen.getByText('最大回撤').closest('div')).toHaveTextContent('8.21%');
+  expect(screen.getByText('成交次数').closest('div')).toHaveTextContent('3');
+  expect(screen.getByText('费用').closest('div')).toHaveTextContent('12.34');
+  expect(screen.getByRole('link', { name: '查看该策略的研究沉淀' })).toHaveAttribute(
+    'href',
+    '?page=research&strategyId=dual_ma'
+  );
+  expect(screen.queryByText(/"order-1"/)).toBeNull();
+});
+
+it('distinguishes empty detail arrays from historical reports without saved details', () => {
+  const empty = render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({
+        reportData: {
+          runInput: { strategyId: 'dual_ma' },
+          metrics: { totalTrades: 0, totalFees: 0 },
+          orders: [],
+          trades: [],
+        },
+      })}
+    />
+  );
+  expect(screen.getByText('本次无委托')).toBeInTheDocument();
+  expect(screen.getByText('本次无成交')).toBeInTheDocument();
+  expect(screen.queryByText('历史记录未保存明细')).toBeNull();
+  expect(screen.queryByRole('table')).toBeNull();
+  empty.unmount();
+
+  render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({
+        reportData: { tradeStats: { totalTrades: 4, winRate: 0.5, totalFees: 0 } },
+      })}
+    />
+  );
+  expect(screen.getAllByText('历史记录未保存明细')).toHaveLength(2);
+  expect(screen.queryByText('本次无委托')).toBeNull();
+  expect(screen.queryByText('本次无成交')).toBeNull();
+  expect(screen.getByText('累计收益').closest('div')).toHaveTextContent('10.00%');
+  expect(screen.getByText('年化收益').closest('div')).toHaveTextContent('20.00%');
+  expect(screen.getByText('最大回撤').closest('div')).toHaveTextContent('5.00%');
+  expect(screen.getByText('胜率').closest('div')).toHaveTextContent('50.00%');
+  expect(screen.getByText('成交次数').closest('div')).toHaveTextContent('4');
+  expect(screen.getByText('费用').closest('div')).toHaveTextContent('0');
+});
+
+it('renders missing markers for invalid rows while keeping valid rows and zero values', () => {
+  render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({
+        reportData: {
+          runInput: { initialCash: 100000 },
+          metrics: { totalReturn: 0, totalFees: 0, totalTrades: 0 },
+          orders: [
+            null,
+            {
+              id: 'order-valid',
+              side: 'buy',
+              quantity: 0,
+              filledQty: 0,
+              status: 'filled',
+              submittedDate: '2024-01-02',
+              attemptDate: null,
+              reason: null,
+            },
+          ],
+          trades: [
+            {
+              id: 'trade-valid',
+              orderId: 'order-valid',
+              date: '2024-01-03',
+              side: 'buy',
+              price: 0,
+              quantity: 0,
+              commission: 0,
+              stampTax: 0,
+              totalFees: 0,
+            },
+            { id: 'trade-partial', orderId: null },
+            'invalid',
+          ],
+        },
+      })}
+    />
+  );
+
+  const ordersTable = screen.getByRole('table', { name: '委托' });
+  const orderRows = within(ordersTable).getAllByRole('row');
+  expect(orderRows).toHaveLength(3);
+  expect(within(orderRows[1]).getAllByRole('cell')).toHaveLength(8);
+  expect(within(orderRows[1]).getAllByText('—')).toHaveLength(8);
+  expect(within(orderRows[2]).getByText('order-valid')).toBeInTheDocument();
+  expect(within(orderRows[2]).getAllByText('0')).toHaveLength(2);
+  expect(within(orderRows[2]).getAllByText('—')).toHaveLength(2);
+
+  const tradesTable = screen.getByRole('table', { name: '成交' });
+  const tradeRows = within(tradesTable).getAllByRole('row');
+  expect(tradeRows).toHaveLength(4);
+  expect(within(tradeRows[1]).getByText('order-valid')).toBeInTheDocument();
+  expect(within(tradeRows[1]).getAllByText('0')).toHaveLength(5);
+  expect(within(tradeRows[2]).getAllByText('—')).toHaveLength(8);
+  expect(within(tradeRows[3]).getAllByText('—')).toHaveLength(8);
+
+  expect(screen.getByText('累计收益').closest('div')).toHaveTextContent('0.00%');
+  expect(screen.getByText('费用').closest('div')).toHaveTextContent('0');
+  expect(screen.getAllByText('未计算').length).toBeGreaterThan(0);
+  expect(screen.getByRole('link', { name: '查看该策略的研究沉淀' })).toHaveAttribute(
+    'href',
+    '?page=research&strategyId=dual_ma'
+  );
+});
+
+it('uses run input strategy for research links and English copy', () => {
+  const { container } = render(
+    <PersistedReport
+      language="en"
+      report={persistedReport({
+        strategyName: '',
+        reportData: {
+          runInput: { strategyId: 'rsi' },
+          orders: [],
+          trades: [],
+        },
+      })}
+    />
+  );
+  expect(screen.getByText('No orders in this run')).toBeInTheDocument();
+  expect(screen.getByText('No trades in this run')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'View research notes for this strategy' })).toHaveAttribute(
+    'href',
+    '?page=research&strategyId=rsi'
+  );
+  expect(container.textContent).not.toMatch(/[\u4e00-\u9fff]/u);
+});
+
+it('keeps execution progress and failure reasons on task detail views', async () => {
+  vi.mocked(fetchRun).mockResolvedValue({
+    ...run,
+    status: 'failed',
+    retryable: true,
+    reportId: undefined,
+    error: '回测失败原因',
+  });
+  vi.mocked(fetchTask).mockResolvedValue({
+    id: 't2',
+    type: 'backtest',
+    status: 'failed',
+    payload: {},
+    submittedAt: 1,
+  });
+  render(<RunPage runId="r1" taskId="t2" navigate={vi.fn()} language="zh" />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('回测失败原因');
+  expect(screen.getByRole('link', { name: '运行过程 · 第 2 次尝试' })).toHaveAttribute(
+    'href',
+    '?page=jobs&taskId=t2'
+  );
+  expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: '查看回测报告' })).toBeNull();
+});
+
 it('locks concurrent submissions and retains a key only for retransmission', async () => {
   const mock = vi.mocked(startRun);
   mock.mockRejectedValueOnce(Error('offline')).mockResolvedValue(run);
@@ -1227,7 +1557,7 @@ it('reads the SSE report ID and releases the stream on unmount', async () => {
         -1
       )?.[1]({ type: 'result', taskId: 't2', resultId: 'report-1', resultType: 'backtest' })
   );
-  expect(await screen.findByRole('link', { name: '回测报告' })).toHaveAttribute(
+  expect(await screen.findByRole('link', { name: '查看回测报告' })).toHaveAttribute(
     'href',
     '?page=backtest&reportId=report-1'
   );
