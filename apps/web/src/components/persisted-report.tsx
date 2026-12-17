@@ -69,12 +69,12 @@ export function PersistedReport({
   return (
     <article className={s.panel}>
       <h2>
-        {report.strategyName} · {report.symbol} · {report.id}
+        {c.report} · {report.strategyName} · {report.symbol}
       </h2>
       <div className={s.row}>
         {runId ? (
           <a className={buttons.secondaryAction} href={hrefFor({ page: 'backtest', runId })}>
-            {c.run} {runId}
+            {c.run}
           </a>
         ) : (
           c.missing
@@ -83,7 +83,7 @@ export function PersistedReport({
           className={buttons.secondaryAction}
           href={hrefFor({ page: 'jobs', taskId: report.taskId })}
         >
-          {c.task} {report.taskId}
+          {c.task}
         </a>
       </div>
       <div className={s.fields}>
@@ -126,7 +126,7 @@ export function PersistedReport({
       </div>
       {!input && <p>{c.missing}</p>}
       {Object.entries(data)
-        .filter(([k]) => k !== 'runInput')
+        .filter(([k]) => k !== 'runInput' && k !== 'runId' && k !== 'taskId' && k !== 'reportId')
         .map(([k, v]) => (
           <details key={k}>
             <summary>

@@ -60,7 +60,7 @@ describe('ResearchPage', () => {
         {
           id: 're-1',
           sessionId: 'rs-1',
-          eventType: 'manual_inspiration',
+          eventType: 'backtest_completed',
           dedupeKey: 'manual:1',
           payload: { runId: 'r1', taskId: 't1', reportId: 'b1' },
           occurredAt: 1,
@@ -90,9 +90,20 @@ describe('ResearchPage', () => {
     await waitFor(() => expect(finish).toHaveBeenCalledWith('rs-1'));
     expect(screen.getByText('待归类事件')).toBeDefined();
     expect(screen.getByText('调整研究导航')).toBeDefined();
-    expect(screen.getByText('运行')).toHaveAttribute('href', '?page=backtest&runId=r1');
-    expect(screen.getByText('任务')).toHaveAttribute('href', '?page=jobs&taskId=t1');
-    expect(screen.getByText('报告')).toHaveAttribute('href', '?page=backtest&reportId=b1');
+    expect(screen.getByText('回测已完成')).toBeInTheDocument();
+    expect(screen.queryByText(/backtest_completed · t1/u)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '运行详情' })).toHaveAttribute(
+      'href',
+      '?page=backtest&runId=r1'
+    );
+    expect(screen.getByRole('link', { name: '运行过程' })).toHaveAttribute(
+      'href',
+      '?page=jobs&taskId=t1'
+    );
+    expect(screen.getByRole('link', { name: '回测报告' })).toHaveAttribute(
+      'href',
+      '?page=backtest&reportId=b1'
+    );
     addIdea.mockResolvedValue(detail.session);
     fireEvent.change(screen.getByRole('combobox', { name: '策略' }), {
       target: { value: 'dual_ma' },

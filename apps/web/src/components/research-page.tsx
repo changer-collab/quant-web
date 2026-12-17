@@ -26,13 +26,13 @@ const candidateFields: Array<keyof ResearchCandidate> = [
   'openQuestions',
 ];
 
-function getEventSummary(event: ResearchEvent): string {
+function getEventSummary(event: ResearchEvent, copy: ReturnType<typeof labels>): string {
+  if (event.eventType === 'backtest_submitted') return copy.backtestSubmitted;
+  if (event.eventType === 'backtest_completed') return copy.backtestCompleted;
   const message = event.payload.message;
   if (typeof message === 'string' && message) return message;
   const content = event.payload.content;
   if (typeof content === 'string' && content) return content;
-  const taskId = event.payload.taskId;
-  if (typeof taskId === 'string' && taskId) return `${event.eventType} · ${taskId}`;
   return event.eventType;
 }
 
@@ -238,7 +238,7 @@ export function ResearchPage({
         <ul className={styles.timeline}>
           {unassignedEvents.map((event) => (
             <li key={event.id}>
-              <span>{getEventSummary(event)}</span>
+              <span>{getEventSummary(event, c)}</span>
               {typeof event.payload.runId === 'string' && event.payload.runId && (
                 <a
                   className={buttons.secondaryAction}
@@ -330,7 +330,7 @@ export function ResearchPage({
             <ul className={styles.timeline}>
               {selected.events.map((event) => (
                 <li key={event.id}>
-                  <span>{getEventSummary(event)}</span>
+                  <span>{getEventSummary(event, c)}</span>
                   {typeof event.payload.runId === 'string' && event.payload.runId && (
                     <a
                       className={buttons.secondaryAction}

@@ -48,9 +48,15 @@ it('opens both attempts and the persisted report without streaming a terminal ta
     submittedAt: 1,
   });
   render(<RunPage runId="r1" navigate={vi.fn()} language="zh" />);
-  expect(await screen.findByText(/任务 t1/)).toHaveAttribute('href', '?page=jobs&taskId=t1');
-  expect(screen.getByText(/任务 t2/)).toHaveAttribute('href', '?page=jobs&taskId=t2');
-  expect(screen.getByText(/报告 report-1/)).toHaveAttribute(
+  expect(await screen.findByRole('link', { name: '运行过程 · 第 1 次尝试' })).toHaveAttribute(
+    'href',
+    '?page=jobs&taskId=t1'
+  );
+  expect(screen.getByRole('link', { name: '运行过程 · 第 2 次尝试' })).toHaveAttribute(
+    'href',
+    '?page=jobs&taskId=t2'
+  );
+  expect(screen.getByRole('link', { name: '回测报告' })).toHaveAttribute(
     'href',
     '?page=backtest&reportId=report-1'
   );
@@ -83,6 +89,11 @@ it('keeps real zero fees and distinguishes unavailable win rate', () => {
   expect(screen.getByText('0')).toBeDefined();
   expect(screen.getByText('30000')).toBeDefined();
   expect(screen.getByText('未计算')).toBeDefined();
+  expect(screen.getByRole('heading', { name: '回测报告 · Dual · 600519.SH' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '运行过程' })).toHaveAttribute(
+    'href',
+    '?page=jobs&taskId=t2'
+  );
 });
 it('locks concurrent submissions and retains a key only for retransmission', async () => {
   const mock = vi.mocked(startRun);
