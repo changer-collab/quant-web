@@ -1,6 +1,7 @@
 import type { ApiReportDetail } from '../api/reports';
 import { hrefFor } from '../navigation';
 import type { LanguageCode } from '../data/types';
+import buttons from '../styles/buttons.module.css';
 import { labels } from '../data/run-copy';
 import s from '../styles/run.module.css';
 
@@ -72,13 +73,16 @@ export function PersistedReport({
       </h2>
       <div className={s.row}>
         {runId ? (
-          <a href={hrefFor({ page: 'backtest', runId })}>
+          <a className={buttons.secondaryAction} href={hrefFor({ page: 'backtest', runId })}>
             {c.run} {runId}
           </a>
         ) : (
           c.missing
         )}
-        <a href={hrefFor({ page: 'jobs', taskId: report.taskId })}>
+        <a
+          className={buttons.secondaryAction}
+          href={hrefFor({ page: 'jobs', taskId: report.taskId })}
+        >
           {c.task} {report.taskId}
         </a>
       </div>

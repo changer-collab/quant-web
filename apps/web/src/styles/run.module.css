@@ -7,9 +7,6 @@
   border-radius: var(--radius-sm);
   overflow-wrap: anywhere;
 }
-.panel a {
-  color: var(--cyan);
-}
 .row {
   display: flex;
   gap: 16px;

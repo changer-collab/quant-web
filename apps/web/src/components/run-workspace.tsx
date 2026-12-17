@@ -13,6 +13,7 @@ import { useApi } from '../hooks/useApi';
 import { useBacktestRun } from '../hooks/useBacktestRun';
 import type { StrategyRow, LanguageCode, UiCopy, PreviewResponse } from '../data/types';
 import { hrefFor, type ResearchLocation } from '../navigation';
+import buttons from '../styles/buttons.module.css';
 import { labels } from '../data/run-copy';
 import { PersistedReport } from './persisted-report';
 import { fetchReport } from '../api/reports';
@@ -49,15 +50,26 @@ export function RunHistory({
       ) : (
         history.data.map((r) => (
           <div className={s.row} key={r.runId}>
-            <a href={hrefFor({ page: 'backtest', runId: r.runId })}>
+            <a
+              className={buttons.secondaryAction}
+              href={hrefFor({ page: 'backtest', runId: r.runId })}
+            >
               {r.strategyId} · {new Date(r.submittedAt).toLocaleString(language)}
             </a>
             <strong>{r.status}</strong>
-            <a href={hrefFor({ page: 'jobs', taskId: r.taskId })}>
+            <a
+              className={buttons.secondaryAction}
+              href={hrefFor({ page: 'jobs', taskId: r.taskId })}
+            >
               {c.task} {r.taskId}
             </a>
             {r.reportId && (
-              <a href={hrefFor({ page: 'backtest', reportId: r.reportId })}>{c.report}</a>
+              <a
+                className={buttons.secondaryAction}
+                href={hrefFor({ page: 'backtest', reportId: r.reportId })}
+              >
+                {c.report}
+              </a>
             )}
           </div>
         ))
@@ -107,13 +119,19 @@ export function RunStatus({
       ) : (
         <>
           <div className={s.row}>
-            <a href={hrefFor({ page: 'backtest', runId: run.runId })}>
+            <a
+              className={buttons.secondaryAction}
+              href={hrefFor({ page: 'backtest', runId: run.runId })}
+            >
               {c.run} {run.runId}
             </a>
             <strong>{run.status}</strong>
             {busy && (progress == null ? c.running : progress + '%')}
             {run.reportId && (
-              <a href={hrefFor({ page: 'backtest', reportId: run.reportId })}>
+              <a
+                className={buttons.secondaryAction}
+                href={hrefFor({ page: 'backtest', reportId: run.reportId })}
+              >
                 {c.report} {run.reportId}
               </a>
             )}
@@ -131,7 +149,10 @@ export function RunStatus({
           {run.error && <p role="alert">{run.error}</p>}
           {(run.attempts?.length ? run.attempts : [run]).map((a) => (
             <p key={a.taskId}>
-              <a href={hrefFor({ page: 'jobs', taskId: a.taskId })}>
+              <a
+                className={buttons.secondaryAction}
+                href={hrefFor({ page: 'jobs', taskId: a.taskId })}
+              >
                 {c.task} {a.taskId}
               </a>{' '}
               · {a.taskId === run.taskId ? run.status : a.status}
@@ -257,7 +278,9 @@ export function RunWorkspace({
       <section className={s.panel}>
         <div className={s.row}>
           <h2>{strategy.name} · 1d</h2>
-          <a href={hrefFor({ page: 'research', strategyId })}>{c.research}</a>
+          <a className={buttons.secondaryAction} href={hrefFor({ page: 'research', strategyId })}>
+            {c.research}
+          </a>
         </div>
         {!strategy.capability?.canDiagnose && <p>{c.diagnostics}</p>}
         {config.error || instruments.error ? (

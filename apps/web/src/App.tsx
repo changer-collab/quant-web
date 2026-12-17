@@ -22,6 +22,7 @@ import { ResearchPage } from './components/research-page';
 import { followLink, hrefFor, type ResearchLocation } from './navigation';
 import type { ApiTask } from './api/tasks';
 import type { ResearchJob, JobTemplate } from './appData';
+import buttons from './styles/buttons.module.css';
 import layout from './styles/layout.module.css';
 import nav from './styles/nav.module.css';
 import hero from './styles/hero.module.css';
@@ -51,7 +52,11 @@ export default function App() {
       ? strategies.find((strategy) => strategy.id === location.strategyId)
       : undefined;
   const link = (target: ResearchLocation, label: string) => (
-    <a href={hrefFor(target)} onClick={(event) => followLink(event, () => navigate(target))}>
+    <a
+      className={buttons.secondaryAction}
+      href={hrefFor(target)}
+      onClick={(event) => followLink(event, () => navigate(target))}
+    >
       {label}
     </a>
   );

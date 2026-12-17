@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { ResearchCandidate, ResearchEvent, ResearchSessionDetail } from '../api/research';
 import { useResearchSessions } from '../hooks/useResearchSessions';
 import { hrefFor } from '../navigation';
+import buttons from '../styles/buttons.module.css';
 import { labels } from '../data/run-copy';
 import type { StrategyRow, LanguageCode, ResearchCopy } from '../appData';
 import styles from '../styles/research-page.module.css';
@@ -239,13 +240,26 @@ export function ResearchPage({
             <li key={event.id}>
               <span>{getEventSummary(event)}</span>
               {typeof event.payload.runId === 'string' && event.payload.runId && (
-                <a href={hrefFor({ page: 'backtest', runId: event.payload.runId })}>{c.run}</a>
+                <a
+                  className={buttons.secondaryAction}
+                  href={hrefFor({ page: 'backtest', runId: event.payload.runId })}
+                >
+                  {c.run}
+                </a>
               )}
               {typeof event.payload.taskId === 'string' && event.payload.taskId && (
-                <a href={hrefFor({ page: 'jobs', taskId: event.payload.taskId })}>{c.task}</a>
+                <a
+                  className={buttons.secondaryAction}
+                  href={hrefFor({ page: 'jobs', taskId: event.payload.taskId })}
+                >
+                  {c.task}
+                </a>
               )}
               {typeof event.payload.reportId === 'string' && event.payload.reportId && (
-                <a href={hrefFor({ page: 'backtest', reportId: event.payload.reportId })}>
+                <a
+                  className={buttons.secondaryAction}
+                  href={hrefFor({ page: 'backtest', reportId: event.payload.reportId })}
+                >
                   {c.report}
                 </a>
               )}
@@ -318,13 +332,26 @@ export function ResearchPage({
                 <li key={event.id}>
                   <span>{getEventSummary(event)}</span>
                   {typeof event.payload.runId === 'string' && event.payload.runId && (
-                    <a href={hrefFor({ page: 'backtest', runId: event.payload.runId })}>{c.run}</a>
+                    <a
+                      className={buttons.secondaryAction}
+                      href={hrefFor({ page: 'backtest', runId: event.payload.runId })}
+                    >
+                      {c.run}
+                    </a>
                   )}
                   {typeof event.payload.taskId === 'string' && event.payload.taskId && (
-                    <a href={hrefFor({ page: 'jobs', taskId: event.payload.taskId })}>{c.task}</a>
+                    <a
+                      className={buttons.secondaryAction}
+                      href={hrefFor({ page: 'jobs', taskId: event.payload.taskId })}
+                    >
+                      {c.task}
+                    </a>
                   )}
                   {typeof event.payload.reportId === 'string' && event.payload.reportId && (
-                    <a href={hrefFor({ page: 'backtest', reportId: event.payload.reportId })}>
+                    <a
+                      className={buttons.secondaryAction}
+                      href={hrefFor({ page: 'backtest', reportId: event.payload.reportId })}
+                    >
                       {c.report}
                     </a>
                   )}
