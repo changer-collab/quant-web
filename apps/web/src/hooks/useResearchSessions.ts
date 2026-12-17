@@ -13,8 +13,7 @@ import {
   type ResearchSession,
   type ResearchSessionDetail,
 } from '../api/research';
-import { toApiStateError } from '../api/error-copy';
-import type { ApiStateError } from './useApi';
+import { toError, type ApiStateError } from './useApi';
 
 interface ResourceState<T> {
   data: T | null;
@@ -67,7 +66,6 @@ export function useResearchSessions() {
           ? list.map((item) => (item.id === session.id ? session : item))
           : [session, ...list],
         error: null,
-        loaded: true,
       };
     });
   }, []);
@@ -90,7 +88,7 @@ export function useResearchSessions() {
       setSessionState((prev) => ({
         ...prev,
         loading: false,
-        error: toApiStateError(error),
+        error: toError(error),
       }));
     }
   }, []);
@@ -113,7 +111,7 @@ export function useResearchSessions() {
       setEventState((prev) => ({
         ...prev,
         loading: false,
-        error: toApiStateError(error),
+        error: toError(error),
       }));
     }
   }, []);
@@ -188,13 +186,13 @@ export function useResearchSessions() {
     sessionsLoading: sessionState.loading,
     sessionsError: sessionState.error,
     sessionsLoaded: sessionState.loaded,
-    sessionsRefreshError: sessionState.loaded ? sessionState.error : null,
+    sessionsHasData: sessionState.data !== null,
     reloadSessions,
     unassignedEvents: eventState.data ?? [],
     eventsLoading: eventState.loading,
     eventsError: eventState.error,
     eventsLoaded: eventState.loaded,
-    eventsRefreshError: eventState.loaded ? eventState.error : null,
+    eventsHasData: eventState.data !== null,
     reloadEvents,
     getDetail,
     save,

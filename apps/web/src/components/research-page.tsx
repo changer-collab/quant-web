@@ -56,11 +56,13 @@ export function ResearchPage({
     sessionsLoading,
     sessionsError,
     sessionsLoaded,
+    sessionsHasData,
     reloadSessions,
     unassignedEvents,
     eventsLoading,
     eventsError,
     eventsLoaded,
+    eventsHasData,
     reloadEvents,
     getDetail,
     save,
@@ -75,10 +77,16 @@ export function ResearchPage({
     status: 'loading' | 'ready' | 'failed';
     error?: unknown;
   } | null>(null);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
   const detailRequest = useRef(0);
+  const writeSeq = useRef(0);
+  const editRevision = useRef(0);
+  const pendingRef = useRef<string | null>(null);
   const c = labels(language);
   const ui = getUiCopy(language);
   const catalogBlocked = Boolean(strategiesLoading || strategiesError);
+  const hasSessionData = sessionsHasData ?? (sessionsLoaded || allSessions.length > 0);
+  const hasEventData = eventsHasData ?? (eventsLoaded || unassignedEvents.length > 0);
   const sessions = strategyId
     ? allSessions.filter((item) => item.strategy === strategyId)
     : allSessions;
@@ -100,11 +108,28 @@ export function ResearchPage({
     }
   }, [strategies, strategy, strategyId]);
 
-  async function selectSession(id: string): Promise<void> {
+  function beginAction(action: string): boolean {
+    if (pendingRef.current) return false;
+    pendingRef.current = action;
+    setPendingAction(action);
+    return true;
+  }
+
+  function endAction(action: string): void {
+    if (pendingRef.current === action) {
+      pendingRef.current = null;
+      setPendingAction(null);
+    }
+  }
+
+  async function selectSession(id: string, clearNotice = true): Promise<void> {
     const request = ++detailRequest.current;
+    writeSeq.current += 1;
+    editRevision.current += 1;
     setSelected(null);
     setActiveDetail({ id, status: 'loading' });
     setError('');
+    if (clearNotice) setNotice('');
     try {
       const detail = await getDetail(id);
       if (request !== detailRequest.current) return;
@@ -133,89 +158,148 @@ export function ResearchPage({
   const candidateEditable =
     selected?.session.status === 'collecting' || selected?.session.status === 'pending_review';
 
+  function isCurrentWrite(request: number, seq: number): boolean {
+    return request === detailRequest.current && seq === writeSeq.current;
+  }
+
+  function applySessionResult(
+    sessionId: string,
+    session: Awaited<ReturnType<typeof save>>,
+    editAtStart: number
+  ): void {
+    setSelected((current) => {
+      if (!current || current.session.id !== sessionId) return current;
+      if (editRevision.current !== editAtStart) {
+        return {
+          ...current,
+          session: {
+            ...current.session,
+            status: session.status,
+            updatedAt: session.updatedAt,
+          },
+        };
+      }
+      return { ...current, session };
+    });
+  }
+
   async function handleAddIdea(): Promise<void> {
     if (catalogBlocked || !strategy.trim() || !idea.trim()) return;
+    if (!beginAction('addIdea')) return;
     const request = detailRequest.current;
+    const seq = ++writeSeq.current;
     try {
       const session = await addIdea({ strategy, content: idea });
+      if (!isCurrentWrite(request, seq)) return;
       setIdea('');
       setNotice(copy.ideaAdded);
       setError('');
-      if (request === detailRequest.current) await selectSession(session.id);
+      await selectSession(session.id, false);
     } catch {
-      if (request === detailRequest.current) {
+      if (isCurrentWrite(request, seq)) {
         setNotice('');
         setError(copy.saveFailed);
       }
+    } finally {
+      endAction('addIdea');
     }
   }
 
   async function handleSave(): Promise<void> {
     if (!selected) return;
+    if (!beginAction('save')) return;
     const request = detailRequest.current;
+    const seq = ++writeSeq.current;
+    const sessionId = selected.session.id;
+    const editAtStart = editRevision.current;
     try {
-      const session = await save(selected.session.id, {
+      const session = await save(sessionId, {
         title: selected.session.title,
         candidate: selected.session.candidate,
       });
-      if (request !== detailRequest.current) return;
-      setSelected((current) => (current ? { ...current, session } : current));
+      if (!isCurrentWrite(request, seq)) return;
+      applySessionResult(sessionId, session, editAtStart);
       setNotice(copy.saved);
       setError('');
     } catch {
-      if (request === detailRequest.current) {
+      if (isCurrentWrite(request, seq)) {
         setNotice('');
         setError(copy.saveFailed);
       }
+    } finally {
+      endAction('save');
     }
   }
 
   async function handleFinish(): Promise<void> {
     if (!selected) return;
+    if (!beginAction('finish')) return;
     const request = detailRequest.current;
+    const seq = ++writeSeq.current;
+    const sessionId = selected.session.id;
+    const editAtStart = editRevision.current;
     try {
-      const session = await finish(selected.session.id);
-      if (request !== detailRequest.current) return;
-      setSelected((current) => (current ? { ...current, session } : current));
+      const session = await finish(sessionId);
+      if (!isCurrentWrite(request, seq)) return;
+      applySessionResult(sessionId, session, editAtStart);
       setNotice(copy.finished);
       setError('');
     } catch {
-      if (request === detailRequest.current) {
+      if (isCurrentWrite(request, seq)) {
         setNotice('');
         setError(copy.saveFailed);
       }
+    } finally {
+      endAction('finish');
     }
   }
 
   async function handleExclude(eventId: string): Promise<void> {
     if (!selected) return;
+    const action = `exclude:${eventId}`;
+    if (!beginAction(action)) return;
     const request = detailRequest.current;
+    const seq = ++writeSeq.current;
+    const sessionId = selected.session.id;
+    const editAtStart = editRevision.current;
     try {
-      await exclude(selected.session.id, eventId);
-      if (request === detailRequest.current) await selectSession(selected.session.id);
+      await exclude(sessionId, eventId);
+      if (!isCurrentWrite(request, seq)) return;
+      if (editRevision.current === editAtStart) await selectSession(sessionId);
     } catch {
-      if (request === detailRequest.current) {
+      if (isCurrentWrite(request, seq)) {
         setNotice('');
         setError(copy.saveFailed);
       }
+    } finally {
+      endAction(action);
     }
   }
 
   async function handleAssign(eventId: string): Promise<void> {
     if (!selected || !candidateEditable) return;
+    const action = `assign:${eventId}`;
+    if (!beginAction(action)) return;
     const request = detailRequest.current;
+    const seq = ++writeSeq.current;
+    const sessionId = selected.session.id;
+    const editAtStart = editRevision.current;
     try {
-      await assign(selected.session.id, eventId);
-      if (request === detailRequest.current) await selectSession(selected.session.id);
+      await assign(sessionId, eventId);
+      if (!isCurrentWrite(request, seq)) return;
+      if (editRevision.current === editAtStart) await selectSession(sessionId);
     } catch {
-      if (request === detailRequest.current) {
+      if (isCurrentWrite(request, seq)) {
         setNotice('');
         setError(copy.saveFailed);
       }
+    } finally {
+      endAction(action);
     }
   }
 
   function updateCandidate(field: keyof ResearchCandidate, value: string): void {
+    editRevision.current += 1;
     setSelected((current) =>
       current
         ? {
@@ -267,11 +351,11 @@ export function ResearchPage({
             {options}
           </select>
         </label>
-        {sessionsLoading && !sessionsLoaded ? (
+        {sessionsLoading && !hasSessionData ? (
           <p className={styles.empty} role="status">
             {c.loading}
           </p>
-        ) : sessionsError && !sessionsLoaded ? (
+        ) : sessionsError && !hasSessionData ? (
           <div className={styles.actions} role="alert">
             <p className={styles.error}>{describeApiError(sessionsError, ui)}</p>
             <button type="button" onClick={() => void reloadSessions()}>
@@ -280,10 +364,11 @@ export function ResearchPage({
           </div>
         ) : (
           <>
-            {sessionsLoaded && sessionsError ? (
+            {sessionsError ? (
               <div className={styles.actions} role="alert">
                 <p className={styles.error}>
-                  {ui.apiErrors.refreshFailed} {describeApiError(sessionsError, ui)}
+                  {sessionsLoaded ? `${ui.apiErrors.refreshFailed} ` : null}
+                  {describeApiError(sessionsError, ui)}
                 </p>
                 <button type="button" onClick={() => void reloadSessions()}>
                   {ui.apiErrors.retry}
@@ -333,18 +418,18 @@ export function ResearchPage({
           />
         </label>
         <button
-          disabled={catalogBlocked}
+          disabled={catalogBlocked || pendingAction !== null}
           onClick={() => void handleAddIdea()}
           type="button"
         >
           {copy.addInspiration}
         </button>
         <h3>{copy.unassigned}</h3>
-        {eventsLoading && !eventsLoaded ? (
+        {eventsLoading && !hasEventData ? (
           <p className={styles.empty} role="status">
             {c.loading}
           </p>
-        ) : eventsError && !eventsLoaded ? (
+        ) : eventsError && !hasEventData ? (
           <div className={styles.actions} role="alert">
             <p className={styles.error}>{describeApiError(eventsError, ui)}</p>
             <button type="button" onClick={() => void reloadEvents()}>
@@ -353,10 +438,11 @@ export function ResearchPage({
           </div>
         ) : (
           <>
-            {eventsLoaded && eventsError ? (
+            {eventsError ? (
               <div className={styles.actions} role="alert">
                 <p className={styles.error}>
-                  {ui.apiErrors.refreshFailed} {describeApiError(eventsError, ui)}
+                  {eventsLoaded ? `${ui.apiErrors.refreshFailed} ` : null}
+                  {describeApiError(eventsError, ui)}
                 </p>
                 <button type="button" onClick={() => void reloadEvents()}>
                   {ui.apiErrors.retry}
@@ -398,7 +484,11 @@ export function ResearchPage({
                       </a>
                     )}
                     {candidateEditable ? (
-                      <button onClick={() => void handleAssign(event.id)} type="button">
+                      <button
+                        disabled={pendingAction !== null}
+                        onClick={() => void handleAssign(event.id)}
+                        type="button"
+                      >
                         {copy.assign}
                       </button>
                     ) : null}
@@ -428,13 +518,14 @@ export function ResearchPage({
               {copy.title}
               <input
                 disabled={!candidateEditable}
-                onChange={(event) =>
+                onChange={(event) => {
+                  editRevision.current += 1;
                   setSelected((current) =>
                     current
                       ? { ...current, session: { ...current.session, title: event.target.value } }
                       : current
-                  )
-                }
+                  );
+                }}
                 value={selected.session.title}
               />
             </label>
@@ -451,11 +542,19 @@ export function ResearchPage({
             ))}
             {candidateEditable ? (
               <div className={styles.actions}>
-                <button onClick={() => void handleSave()} type="button">
+                <button
+                  disabled={pendingAction !== null}
+                  onClick={() => void handleSave()}
+                  type="button"
+                >
                   {copy.save}
                 </button>
                 {selected.session.status === 'collecting' ? (
-                  <button onClick={() => void handleFinish()} type="button">
+                  <button
+                    disabled={pendingAction !== null}
+                    onClick={() => void handleFinish()}
+                    type="button"
+                  >
                     {copy.finish}
                   </button>
                 ) : null}
@@ -494,7 +593,11 @@ export function ResearchPage({
                     </a>
                   )}
                   {candidateEditable ? (
-                    <button onClick={() => void handleExclude(event.id)} type="button">
+                    <button
+                      disabled={pendingAction !== null}
+                      onClick={() => void handleExclude(event.id)}
+                      type="button"
+                    >
                       {copy.exclude}
                     </button>
                   ) : null}

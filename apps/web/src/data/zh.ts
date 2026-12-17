@@ -795,6 +795,7 @@ export const zhContent: LanguageContent = {
       invalidContentType: '服务端返回了非 JSON 内容，请检查接口状态。',
       invalidJson: '服务端返回的数据格式有误，无法解析。',
       invalidStructure: '服务端返回的数据结构不符合页面预期。',
+      strategyMismatch: '运行详情与当前策略不匹配，请检查运行记录。',
       retry: '重试',
       refreshFailed: '刷新失败，当前显示的是上次成功加载的内容。',
       unknown: '发生未知错误，请稍后重试。',

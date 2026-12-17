@@ -275,7 +275,7 @@ describe('api client transport errors', () => {
     await vi.advanceTimersByTimeAsync(API_TIMEOUT_MS);
     const error = await assertion;
 
-    expect(error.message).toMatch(/超时|timeout/u);
+    expect(error.message).toMatch(/timed out|timeout/iu);
     expect(aborted).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
@@ -304,7 +304,7 @@ describe('api client transport errors', () => {
     expect(requestSignal?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(API_TIMEOUT_MS);
     const error = await assertion;
-    expect(error.message).toMatch(/超时|timeout/u);
+    expect(error.message).toMatch(/timed out|timeout/iu);
     expect(requestSignal?.aborted).toBe(true);
   });
 
@@ -350,7 +350,7 @@ describe('api client transport errors', () => {
       kind: 'network',
       status: 0,
     });
-    expect(error.message).toMatch(/网络|network/u);
+    expect(error.message).toMatch(/network/iu);
     expect(error.body).toBeUndefined();
   });
 
@@ -365,7 +365,7 @@ describe('api client transport errors', () => {
       kind: 'network',
       status: 0,
     });
-    expect(error.message).toMatch(/网络|network/u);
+    expect(error.message).toMatch(/network/iu);
   });
 });
 

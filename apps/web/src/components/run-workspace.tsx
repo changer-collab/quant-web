@@ -149,7 +149,9 @@ export function RunStatus({
     taskError,
     progress,
     loading,
+    taskLoading,
     submit,
+    retrySubmit,
     reloadRun,
     reloadTask,
   } = controller;
@@ -160,7 +162,7 @@ export function RunStatus({
       {error && (
         <div role="alert">
           <p>{describeApiError(error, ui)}</p>
-          <button type="button" onClick={reloadRun}>
+          <button type="button" onClick={retrySubmit}>
             {c.retry}
           </button>
         </div>
@@ -206,10 +208,15 @@ export function RunStatus({
             <CompletedReport key={run.reportId} id={run.reportId} language={language} />
           )}
           {run.error && <p role="alert">{run.error}</p>}
+          {taskLoading && (
+            <p role="status">
+              {c.loading}
+            </p>
+          )}
           {taskError && (
             <div role="alert">
               <p>{describeApiError(taskError, ui)}</p>
-              <button type="button" onClick={reloadTask}>
+              <button type="button" disabled={taskLoading} onClick={reloadTask}>
                 {c.retry}
               </button>
             </div>
@@ -313,26 +320,21 @@ function deriveSavedConfig(record: PersistedConfigResponse): SavedConfig {
   };
 }
 
+function formatIssues(error: ApiError): string | undefined {
+  const issues = error.body?.issues;
+  if (!Array.isArray(issues) || issues.length === 0) return undefined;
+  return issues
+    .map((issue) => [issue.date, issue.code, issue.message].filter(Boolean).join(' '))
+    .join('; ');
+}
+
 function errorMessage(error: unknown, ui: UiCopy, fallback: string): string {
+  const classified = describeApiError(error, ui) || fallback;
   if (error instanceof ApiError) {
-    const body = error.body;
-    const serverMessage =
-      typeof body?.message === 'string' && body.message.trim()
-        ? body.message
-        : typeof body?.error === 'string' && body.error.trim()
-          ? body.error
-          : typeof body?.code === 'string' && body.code.trim()
-            ? body.code
-            : undefined;
-    const classified = describeApiError(error, ui) || fallback;
-    if (serverMessage && !classified.includes(serverMessage)) {
-      return formatDetail(classified, serverMessage);
-    }
-    return classified;
+    const issues = formatIssues(error);
+    if (issues) return formatDetail(classified, issues);
   }
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === 'string' && error) return error;
-  return fallback;
+  return classified;
 }
 
 function formatDetail(prefix: string, detail: string): string {
@@ -344,12 +346,8 @@ function formatDetail(prefix: string, detail: string): string {
 
 function preflightErrorMessage(error: unknown, ui: UiCopy, fallback: string): string {
   if (error instanceof ApiError) {
-    const issues = error.body?.issues;
-    if (Array.isArray(issues) && issues.length > 0) {
-      return issues
-        .map((issue) => [issue.date, issue.code, issue.message].filter(Boolean).join(' '))
-        .join('; ');
-    }
+    const issues = formatIssues(error);
+    if (issues) return issues;
   }
   return errorMessage(error, ui, fallback);
 }

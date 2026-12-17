@@ -7,6 +7,7 @@ import s from '../styles/experiment-table.module.css';
 
 export function ExperimentTable({ reports, ui }: { reports: ApiReportSummary[]; ui: UiCopy }) {
   const [selected, setSelected] = useState<string[]>([]);
+  const selectionKey = selected.join('|');
   const comparison = useApi(async (signal) => {
     const details = await Promise.all(selected.map((id) => fetchReport(id, signal)));
     const basis = details.map((report) => {
@@ -47,7 +48,7 @@ export function ExperimentTable({ reports, ui }: { reports: ApiReportSummary[]; 
         ? ui.release.different
         : undefined;
     return { details, reason };
-  }, false);
+  }, false, selectionKey);
 
   const result = comparison.data?.details.every((report) => selected.includes(report.id))
     ? comparison.data
@@ -87,7 +88,7 @@ export function ExperimentTable({ reports, ui }: { reports: ApiReportSummary[]; 
             {ui.experimentTableTitle}
           </button>
           {comparison.loading && !comparison.loaded ? (
-            <p>{ui.navigation.loading}</p>
+            <p role="status">{ui.navigation.loading}</p>
           ) : (
             <>
               {comparison.error ? (

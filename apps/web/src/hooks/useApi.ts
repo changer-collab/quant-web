@@ -37,7 +37,7 @@ function initialState<T>(autoLoad: boolean): InternalState<T> {
   };
 }
 
-function toError(error: unknown): ApiStateError {
+export function toError(error: unknown): ApiStateError {
   if (error instanceof ApiError) return error;
   if (error instanceof Error) return error as ApiStateError;
   if (
@@ -48,7 +48,7 @@ function toError(error: unknown): ApiStateError {
   ) {
     return new Error((error as { message: string }).message);
   }
-  return new Error(typeof error === 'string' ? error : 'Unknown error');
+  return new Error();
 }
 
 /** 通用 API 请求 hook，支持自动加载、手动刷新与请求键隔离 */

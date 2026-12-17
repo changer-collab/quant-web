@@ -220,6 +220,137 @@ it('shows a classified run detail error and retries only GET for the same run', 
   expect(streamTask).not.toHaveBeenCalled();
 });
 
+it('retries a failed start submission with the same idempotency key from the error alert', async () => {
+  vi.mocked(preflightRun).mockResolvedValue(prepared());
+  vi.mocked(startRun)
+    .mockRejectedValueOnce(new ApiError(503, 'down'))
+    .mockResolvedValue({ runId: 'run-new', taskId: 'task-new', status: 'pending' });
+  const navigate = vi.fn();
+  render(
+    <RunWorkspace
+      language="zh"
+      strategy={getStrategies('zh').find((s) => s.id === 'dual_ma')!}
+      navigate={navigate}
+      ui={getUiCopy('zh')}
+    />
+  );
+  await screen.findByLabelText('标的');
+  fillRunInputs();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  await screen.findByText(/snap-1/);
+  await waitFor(() => expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: '开始回测' }));
+  expect(await screen.findByText('服务端请求失败，请稍后重试。')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await waitFor(() => expect(startRun).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(startRun).mock.calls[0][0]).toBe('run-input-1');
+  expect(vi.mocked(startRun).mock.calls[0][1]).toBe(vi.mocked(startRun).mock.calls[1][1]);
+  await waitFor(() =>
+    expect(navigate).toHaveBeenCalledWith({
+      page: 'workspace',
+      strategyId: 'dual_ma',
+      runId: 'run-new',
+    })
+  );
+});
+
+it('releases busy when the run detail read fails and still allows starting a prepared run', async () => {
+  vi.mocked(fetchRun).mockRejectedValue(new ApiError(503, 'down'));
+  vi.mocked(preflightRun).mockResolvedValue(prepared());
+  vi.mocked(startRun).mockResolvedValue({
+    runId: 'run-new',
+    taskId: 'task-new',
+    status: 'pending',
+  });
+  const navigate = vi.fn();
+  render(
+    <RunWorkspace
+      language="zh"
+      runId="missing-run"
+      strategy={getStrategies('zh').find((s) => s.id === 'dual_ma')!}
+      navigate={navigate}
+      ui={getUiCopy('zh')}
+    />
+  );
+  expect(await screen.findByText('服务端请求失败，请稍后重试。')).toBeInTheDocument();
+  await screen.findByLabelText('标的');
+  fillRunInputs();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  await screen.findByText(/snap-1/);
+  await waitFor(() => expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: '开始回测' }));
+  await waitFor(() => expect(startRun).toHaveBeenCalledWith('run-input-1', expect.any(String)));
+});
+
+it('clears busy after a run detail read failure in the hook', async () => {
+  vi.mocked(fetchRun).mockRejectedValueOnce(new ApiError(503, 'down'));
+  const { result } = renderHook(() => useBacktestRun('r1', undefined, vi.fn()));
+  await waitFor(() => expect(result.current.runError).not.toBeNull());
+  expect(result.current.busy).toBe(false);
+});
+
+it('clears the previous run error as soon as reloadRun starts', async () => {
+  const retry = deferred<typeof run>();
+  vi.mocked(fetchRun)
+    .mockRejectedValueOnce(new ApiError(503, 'down'))
+    .mockImplementationOnce(() => retry.promise);
+  const { result } = renderHook(() => useBacktestRun('r1', undefined, vi.fn()));
+  await waitFor(() => expect(result.current.runError).not.toBeNull());
+  act(() => {
+    result.current.reloadRun();
+  });
+  expect(result.current.runError).toBeNull();
+  expect(result.current.loading).toBe(true);
+});
+
+it('keeps workspace config errors localized in English without raw server details', async () => {
+  vi.mocked(fetchStrategyConfig).mockRejectedValueOnce(
+    new ApiError(500, '中文配置错误', { message: '中文配置错误' })
+  );
+  const ui = getUiCopy('en');
+  render(
+    <RunWorkspace
+      language="en"
+      strategy={getStrategies('zh').find((s) => s.id === 'dual_ma')!}
+      navigate={vi.fn()}
+      ui={ui}
+    />
+  );
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(ui.apiErrors.http);
+  expect(alert).not.toHaveTextContent('中文配置错误');
+  expect(alert.textContent).not.toMatch(/[\u4e00-\u9fff]/u);
+});
+
+it('shows English classified errors without raw server text or strategy tokens', async () => {
+  const ui = getUiCopy('en');
+  vi.mocked(fetchRun).mockRejectedValueOnce(
+    new ApiError(500, '服务端错误', { message: '服务端错误' })
+  );
+  const view = render(<RunPage runId="r1" navigate={vi.fn()} language="en" />);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(ui.apiErrors.http);
+  expect(alert).not.toHaveTextContent('服务端错误');
+  expect(alert.textContent).not.toMatch(/[\u4e00-\u9fff]/u);
+  view.unmount();
+
+  vi.mocked(fetchRun).mockReset();
+  vi.mocked(fetchRun).mockResolvedValue({ ...run, strategyId: 'rsi' });
+  render(
+    <RunWorkspace
+      language="en"
+      runId="r1"
+      strategy={getStrategies('zh').find((s) => s.id === 'dual_ma')!}
+      navigate={vi.fn()}
+      ui={ui}
+    />
+  );
+  const mismatchAlert = await screen.findByRole('alert');
+  expect(mismatchAlert).toHaveTextContent(ui.apiErrors.strategyMismatch);
+  expect(mismatchAlert).not.toHaveTextContent('STRATEGY_MISMATCH');
+  expect(mismatchAlert.textContent).not.toMatch(/[\u4e00-\u9fff]/u);
+});
+
 it('keeps loaded run details when the task read fails and retries only the task GET', async () => {
   vi.mocked(fetchRun).mockResolvedValue(run);
   vi.mocked(fetchTask)
@@ -482,7 +613,8 @@ it('shows a structured config load error with localized prefix and retry', async
   );
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('配置加载失败');
-  expect(alert).toHaveTextContent('config down');
+  expect(alert).toHaveTextContent('服务端请求失败，请稍后重试。');
+  expect(alert).not.toHaveTextContent('config down');
   fireEvent.click(screen.getByRole('button', { name: '加载失败 · 重试' }));
   expect(await screen.findByLabelText('标的')).toBeInTheDocument();
   expect(fetchStrategyConfig).toHaveBeenCalledTimes(2);
@@ -675,7 +807,8 @@ it('keeps conflict state and retry entry when loading latest config fails', asyn
   const failedAlert = await screen.findByRole('alert');
   expect(failedAlert).toHaveTextContent('配置已被其他修改更新');
   expect(failedAlert).toHaveTextContent('读取最新配置失败');
-  expect(failedAlert).toHaveTextContent('latest offline');
+  expect(failedAlert).toHaveTextContent('发生未知错误，请稍后重试。');
+  expect(failedAlert).not.toHaveTextContent('latest offline');
   expect(shortPeriod).toHaveValue(9);
   const retryLatest = screen.getByRole('button', { name: '读取最新配置' });
   expect(retryLatest).toBeEnabled();
@@ -804,7 +937,8 @@ it('preserves edits and shows the save failure prefix on non-conflict errors', a
   fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('保存失败');
-  expect(alert).toHaveTextContent('server down');
+  expect(alert).toHaveTextContent('服务端请求失败，请稍后重试。');
+  expect(alert).not.toHaveTextContent('server down');
   expect(shortPeriod).toHaveValue(7);
   fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
   expect(await screen.findByText('配置已保存')).toBeInTheDocument();
@@ -925,7 +1059,9 @@ it('keeps the prepared snapshot and start action when the formal chart fails', a
   expect(snapshotLine).toHaveTextContent('2024-01-08');
   expect(snapshotLine).toHaveTextContent('2023-12-01');
   const chartAlert = await screen.findByRole('alert');
-  expect(chartAlert).toHaveTextContent('chart offline');
+  expect(chartAlert).toHaveTextContent('图表加载失败');
+  expect(chartAlert).toHaveTextContent('发生未知错误，请稍后重试。');
+  expect(chartAlert).not.toHaveTextContent('chart offline');
   expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: '重试图表' }));
   await waitFor(() => expect(fetchRunPreview).toHaveBeenCalledTimes(2));
@@ -947,7 +1083,8 @@ it('keeps preflight runnable when coverage summary fails and retries only covera
   fireEvent.click(screen.getByRole('button', { name: '预检' }));
   expect(await screen.findByText(/snap-1/)).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled());
-  expect(screen.getByText(/coverage offline/)).toBeInTheDocument();
+  expect(screen.getByText(/发生未知错误，请稍后重试。/u)).toBeInTheDocument();
+  expect(screen.queryByText(/coverage offline/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '重试查询' }));
   expect(await screen.findByText('已覆盖')).toBeInTheDocument();
   expect(fetchResearchCoverage).toHaveBeenCalledTimes(2);
@@ -1042,7 +1179,9 @@ it('loads draft preview separately, shows an empty state, and retries draft only
   fillRunInputs();
   fireEvent.click(screen.getByRole('button', { name: '草稿预览' }));
   const draftAlert = await screen.findByRole('alert');
-  expect(draftAlert).toHaveTextContent('draft offline');
+  expect(draftAlert).toHaveTextContent('草稿预览失败');
+  expect(draftAlert).toHaveTextContent('发生未知错误，请稍后重试。');
+  expect(draftAlert).not.toHaveTextContent('draft offline');
   expect(preflightRun).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '重试草稿预览' }));
   expect(await screen.findByText('当前标的暂无近期行情数据')).toBeInTheDocument();

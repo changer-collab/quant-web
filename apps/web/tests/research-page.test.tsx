@@ -46,6 +46,16 @@ const firstSession: ResearchSession = {
   updatedAt: 1,
 };
 const secondSession = { ...firstSession, id: 'rs-2', title: '波动率研究' };
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 const unassignedEvent = {
   id: 're-unassigned',
   eventType: 'git_commit',
@@ -225,6 +235,97 @@ describe('ResearchPage', () => {
     expect(screen.getByLabelText('按策略筛选')).toBeEnabled();
     expect(screen.getByLabelText('策略')).toBeEnabled();
     expect(screen.getByRole('button', { name: '添加灵感' })).toBeEnabled();
+  });
+
+  it('locks pending saves, ignores duplicate clicks, and preserves newer edits on late responses', async () => {
+    const saveRequest = deferred<ResearchSession>();
+    vi.mocked(updateResearchSession).mockReturnValueOnce(saveRequest.promise);
+    vi.mocked(fetchResearchSession)
+      .mockResolvedValueOnce({ session: firstSession, events: [] })
+      .mockResolvedValueOnce({ session: secondSession, events: [] });
+
+    render(
+      <ResearchPage strategies={[{ id: 'dual_ma', name: '双均线' }]} copy={getResearchCopy('zh')} />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /双均线研究/u }));
+    await screen.findByDisplayValue('双均线研究');
+    fireEvent.change(screen.getByLabelText('研究目标'), { target: { value: '保存前目标' } });
+    const saveButton = screen.getByRole('button', { name: '保存候选' });
+    fireEvent.click(saveButton);
+    fireEvent.click(saveButton);
+    expect(updateResearchSession).toHaveBeenCalledTimes(1);
+    expect(saveButton).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('待验证问题'), {
+      target: { value: '保存期间的新编辑' },
+    });
+    await act(async () => {
+      saveRequest.resolve({
+        ...firstSession,
+        candidate: { ...firstSession.candidate, goal: '保存前目标' },
+      });
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('候选已保存。')).toBeInTheDocument();
+    expect(screen.getByLabelText('待验证问题')).toHaveValue('保存期间的新编辑');
+    expect(screen.getByLabelText('研究目标')).toHaveValue('保存前目标');
+    expect(saveButton).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /波动率研究/u }));
+    await screen.findByDisplayValue('波动率研究');
+    expect(screen.queryByText('候选已保存。')).toBeNull();
+  });
+
+  it('ignores a late save response after switching to another session', async () => {
+    const saveRequest = deferred<ResearchSession>();
+    vi.mocked(updateResearchSession).mockReturnValueOnce(saveRequest.promise);
+    vi.mocked(fetchResearchSession)
+      .mockResolvedValueOnce({ session: firstSession, events: [] })
+      .mockResolvedValueOnce({ session: secondSession, events: [] });
+
+    render(
+      <ResearchPage strategies={[{ id: 'dual_ma', name: '双均线' }]} copy={getResearchCopy('zh')} />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /双均线研究/u }));
+    await screen.findByDisplayValue('双均线研究');
+    fireEvent.click(screen.getByRole('button', { name: '保存候选' }));
+    expect(updateResearchSession).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /波动率研究/u }));
+    await screen.findByDisplayValue('波动率研究');
+    await act(async () => {
+      saveRequest.resolve({ ...firstSession, title: '旧的晚到响应' });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: '保存候选' })).toBeEnabled());
+    expect(screen.getByDisplayValue('波动率研究')).toBeInTheDocument();
+    expect(screen.queryByText('候选已保存。')).toBeNull();
+  });
+
+  it('keeps local write results without refresh-failed copy after an initial load failure', async () => {
+    vi.mocked(fetchResearchSessions)
+      .mockRejectedValueOnce(new ApiError(503, 'down'))
+      .mockRejectedValueOnce(new ApiError(503, 'down'));
+    vi.mocked(fetchUnassignedResearchEvents).mockResolvedValue([]);
+    vi.mocked(addManualInspiration).mockResolvedValue({
+      session: firstSession,
+      event: unassignedEvent,
+    });
+    vi.mocked(fetchResearchSession).mockResolvedValue({ session: firstSession, events: [] });
+
+    render(
+      <ResearchPage strategies={[{ id: 'dual_ma', name: '双均线' }]} copy={getResearchCopy('zh')} />
+    );
+    expect(await screen.findByText('服务端请求失败，请稍后重试。')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: '策略' }), {
+      target: { value: 'dual_ma' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: '灵感内容' }), {
+      target: { value: '记录' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '添加灵感' }));
+    await waitFor(() => expect(addManualInspiration).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('灵感已添加。')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /双均线研究/u })).toBeInTheDocument();
+    expect(screen.getByText('服务端请求失败，请稍后重试。')).toBeInTheDocument();
+    expect(screen.queryByText(/刷新失败，当前显示的是上次成功加载的内容/u)).toBeNull();
   });
 
   it('shows unassigned event failure separately and retries only the event read', async () => {

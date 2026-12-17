@@ -852,6 +852,7 @@ export const enContent: LanguageContent = {
       invalidContentType: 'The server returned non-JSON content.',
       invalidJson: 'The server response could not be parsed as JSON.',
       invalidStructure: 'The server response structure does not match the expected shape.',
+      strategyMismatch: 'The run details do not match the selected strategy.',
       retry: 'Retry',
       refreshFailed: 'Refresh failed. Showing the last successfully loaded content.',
       unknown: 'An unknown error occurred. Try again later.',

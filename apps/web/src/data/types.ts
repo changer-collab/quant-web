@@ -530,6 +530,7 @@ export interface UiCopy {
     invalidContentType: string;
     invalidJson: string;
     invalidStructure: string;
+    strategyMismatch: string;
     retry: string;
     refreshFailed: string;
     unknown: string;

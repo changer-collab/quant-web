@@ -3,9 +3,9 @@ import type { LanguageCode, ResearchJob } from '../appData';
 import { fetchReports, fetchReport, type ApiReportSummary } from '../api/reports';
 import { fetchTask, type ApiTask } from '../api/tasks';
 import { getApiErrorKind } from '../api/client';
-import { isNotFoundApiError, toApiStateError } from '../api/error-copy';
+import { isNotFoundApiError } from '../api/error-copy';
 import { hrefFor, readLocation, type ResearchLocation } from '../navigation';
-import { useApi, type ApiStateError } from './useApi';
+import { toError, useApi, type ApiStateError } from './useApi';
 
 export interface DetailState<T> {
   data: T | null;
@@ -113,7 +113,7 @@ function useDetail<T>(
         );
         return;
       }
-      const error = toApiStateError(err);
+      const error = toError(err);
       const missing = isNotFoundApiError(err);
       setState((prev) => ({
         id: currentId,

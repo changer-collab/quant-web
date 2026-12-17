@@ -83,10 +83,10 @@ function isJsonContentType(contentType: string | null): boolean {
 }
 
 function defaultHttpMessage(status: number, kind: ApiErrorKind): string {
-  if (kind === 'auth') return `认证失败（HTTP ${status}）`;
-  if (kind === 'forbidden') return `无权限访问（HTTP ${status}）`;
-  if (kind === 'not_found') return `请求的记录不存在（HTTP ${status}）`;
-  return `请求失败（HTTP ${status}）`;
+  if (kind === 'auth') return `Authentication failed (HTTP ${status})`;
+  if (kind === 'forbidden') return `Permission denied (HTTP ${status})`;
+  if (kind === 'not_found') return `Record not found (HTTP ${status})`;
+  return `Request failed (HTTP ${status})`;
 }
 
 function responseError(status: number, code: string, message: string): ApiError {
@@ -142,12 +142,12 @@ function createRequestContext(
 
   const transportError = (error?: unknown): ApiError => {
     if (abortReason === 'timeout') {
-      return new ApiError(0, `请求超时（${timeoutMs}ms），请稍后重试。`, undefined, 'timeout');
+      return new ApiError(0, `Request timed out after ${timeoutMs}ms. Try again later.`, undefined, 'timeout');
     }
     if (abortReason === 'aborted' || isAbortError(error)) {
-      return new ApiError(0, '请求已取消。', undefined, 'aborted');
+      return new ApiError(0, 'Request aborted.', undefined, 'aborted');
     }
-    return new ApiError(0, '网络连接失败，请检查网络后重试。', undefined, 'network');
+    return new ApiError(0, 'Network connection failed. Check your connection and retry.', undefined, 'network');
   };
 
   return {
@@ -240,7 +240,7 @@ async function performRequest<T>(
 
   const text = await res.text();
   if (text.trim() === '') {
-    throw responseError(res.status, 'INVALID_JSON', `服务端返回了空的 JSON 响应（${path}）。`);
+    throw responseError(res.status, 'INVALID_JSON', `The server returned an empty JSON response (${path}).`);
   }
 
   const contentType = res.headers.get('content-type');
@@ -248,7 +248,7 @@ async function performRequest<T>(
     throw responseError(
       res.status,
       'INVALID_CONTENT_TYPE',
-      `服务端返回了非 JSON 响应（Content-Type: ${contentType ?? '未知'}）。`
+      `The server returned a non-JSON response (Content-Type: ${contentType ?? 'unknown'}).`
     );
   }
 
@@ -256,7 +256,7 @@ async function performRequest<T>(
   try {
     data = JSON.parse(text);
   } catch {
-    throw responseError(res.status, 'INVALID_JSON', '服务端返回的 JSON 无法解析。');
+    throw responseError(res.status, 'INVALID_JSON', 'The server response could not be parsed as JSON.');
   }
 
   if (options?.validate) {
@@ -267,11 +267,11 @@ async function performRequest<T>(
       valid = false;
     }
     if (!valid) {
-      const target = options.label ? `（${options.label}）` : '';
+      const target = options.label ? ` (${options.label})` : '';
       throw responseError(
         res.status,
         'INVALID_STRUCTURE',
-        `服务端返回的数据结构不符合预期${target}。`
+        `The server response structure does not match the expected shape${target}.`
       );
     }
   }

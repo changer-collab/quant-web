@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fetchRun, retryRun, startRun, type RunDetail } from '../api/runs';
 import { fetchTask, streamTask } from '../api/tasks';
 import { getApiErrorKind } from '../api/client';
-import { toApiStateError } from '../api/error-copy';
-import type { ApiStateError } from './useApi';
+import { toError, type ApiStateError } from './useApi';
 
 export function useBacktestRun(
   runId: string | undefined,
@@ -17,6 +16,7 @@ export function useBacktestRun(
   const [progress, setProgress] = useState<number>();
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(Boolean(runId));
+  const [taskLoading, setTaskLoading] = useState(false);
   const [revision, setRevision] = useState(0);
   const intent = useRef({ action: '', key: '' });
   const lock = useRef(false);
@@ -32,6 +32,12 @@ export function useBacktestRun(
   const runAbortRef = useRef<AbortController | null>(null);
   const taskAbortRef = useRef<AbortController | null>(null);
   const reloadTaskRef = useRef<() => void>(() => {});
+  const taskLoadingRef = useRef(false);
+  const failedSubmitRef = useRef<{
+    inputId?: string;
+    target: string;
+    action: string;
+  } | null>(null);
   const lastRunIdRef = useRef(runId);
 
   if (lastRunIdRef.current !== runId) {
@@ -42,6 +48,9 @@ export function useBacktestRun(
     setError(null);
     setProgress(undefined);
     setLoading(Boolean(runId));
+    setTaskLoading(false);
+    taskLoadingRef.current = false;
+    failedSubmitRef.current = null;
   }
 
   useEffect(() => {
@@ -54,6 +63,7 @@ export function useBacktestRun(
       runAbortRef.current = null;
       taskAbortRef.current?.abort();
       taskAbortRef.current = null;
+      taskLoadingRef.current = false;
       reloadTaskRef.current = () => {};
     };
   }, []);
@@ -76,6 +86,8 @@ export function useBacktestRun(
     };
     if (!id) {
       setLoading(false);
+      setTaskLoading(false);
+      taskLoadingRef.current = false;
       reloadTaskRef.current = () => {};
       return () => {
         active = false;
@@ -86,6 +98,8 @@ export function useBacktestRun(
     setRunError(null);
     setTaskError(null);
     setLoading(true);
+    setTaskLoading(false);
+    taskLoadingRef.current = false;
 
     const isActive = () => active && mountedRef.current && activeRunIdRef.current === id;
 
@@ -95,12 +109,22 @@ export function useBacktestRun(
       const controller = new AbortController();
       taskAbortRef.current = controller;
       stop();
+      taskLoadingRef.current = true;
+      setTaskError(null);
+      setTaskLoading(true);
       const isTaskActive = () =>
         isActive() && taskSeq === taskSeqRef.current && activeRunIdRef.current === id;
+      const endTaskLoading = () => {
+        if (taskSeq === taskSeqRef.current) {
+          taskLoadingRef.current = false;
+          setTaskLoading(false);
+        }
+      };
       try {
         const task = await fetchTask(detail.taskId, controller.signal);
         if (taskAbortRef.current === controller) taskAbortRef.current = null;
         if (!isTaskActive()) return;
+        endTaskLoading();
         setTaskError(null);
         setProgress(task.progress);
         if (task.status === 'completed' || task.status === 'failed') {
@@ -126,7 +150,7 @@ export function useBacktestRun(
             if (runAbortRef.current === latestController) runAbortRef.current = null;
             if (!isTaskActive()) return;
             if (getApiErrorKind(latestError) === 'aborted') return;
-            setRunError(toApiStateError(latestError));
+            setRunError(toError(latestError));
             setLoading(false);
           }
           return;
@@ -158,8 +182,9 @@ export function useBacktestRun(
       } catch (taskFailure) {
         if (taskAbortRef.current === controller) taskAbortRef.current = null;
         if (!isTaskActive()) return;
+        endTaskLoading();
         if (getApiErrorKind(taskFailure) === 'aborted') return;
-        setTaskError(toApiStateError(taskFailure));
+        setTaskError(toError(taskFailure));
       }
     }
 
@@ -172,6 +197,8 @@ export function useBacktestRun(
       taskSeqRef.current += 1;
       taskAbortRef.current?.abort();
       taskAbortRef.current = null;
+      taskLoadingRef.current = false;
+      setTaskLoading(false);
       const isRunActive = () =>
         isActive() && runSeq === runSeqRef.current && activeRunIdRef.current === id;
       setRunError(null);
@@ -191,14 +218,18 @@ export function useBacktestRun(
         if (runAbortRef.current === controller) runAbortRef.current = null;
         if (!isRunActive()) return;
         if (getApiErrorKind(runFailure) === 'aborted') return;
-        setRunError(toApiStateError(runFailure));
+        setRunError(toError(runFailure));
         setLoading(false);
       }
     }
 
     reloadTaskRef.current = () => {
+      if (taskLoadingRef.current) return;
       const detail = runDataRef.current;
-      if (isActive() && detail && detail.runId === id) void readTask(detail);
+      if (isActive() && detail && detail.runId === id) {
+        setTaskError(null);
+        void readTask(detail);
+      }
     };
 
     void readRun();
@@ -211,32 +242,37 @@ export function useBacktestRun(
       runAbortRef.current = null;
       taskAbortRef.current?.abort();
       taskAbortRef.current = null;
+      taskLoadingRef.current = false;
       stop();
       reloadTaskRef.current = () => {};
     };
   }, [runId, strategyId, revision]);
 
   const current = run?.runId === runId ? run : undefined;
+  const runUnavailableWithoutData = Boolean(runError && !current);
   const busy =
     sending ||
-    Boolean(runId && (!current || current.status === 'pending' || current.status === 'running'));
+    Boolean(
+      runId &&
+        !runUnavailableWithoutData &&
+        (!current || current.status === 'pending' || current.status === 'running')
+    );
 
-  async function submit(inputId?: string) {
-    if (lock.current || busy || (!inputId && !current?.retryable)) return;
-    const target = inputId ?? current?.runId;
-    if (!target) return;
+  async function sendSubmit(inputId: string | undefined, target: string, action: string) {
+    if (lock.current) return;
     lock.current = true;
     setSending(true);
     setError(null);
-    const action = inputId ?? 'retry:' + current?.taskId;
     if (intent.current.action !== action) {
       intent.current = { action, key: window.crypto.randomUUID() };
     }
+    failedSubmitRef.current = { inputId, target, action };
     try {
       const next = inputId
         ? await startRun(inputId, intent.current.key)
         : await retryRun(target, intent.current.key);
       intent.current.action = '';
+      failedSubmitRef.current = null;
       setRun(undefined);
       setRunError(null);
       setTaskError(null);
@@ -244,14 +280,32 @@ export function useBacktestRun(
       if (next.runId === runId) setRevision((value) => value + 1);
       else onStart(next.runId);
     } catch (submitFailure) {
-      setError(toApiStateError(submitFailure));
+      setError(toError(submitFailure));
     } finally {
       lock.current = false;
       setSending(false);
     }
   }
 
-  const reloadRun = () => setRevision((value) => value + 1);
+  async function submit(inputId?: string) {
+    if (lock.current || busy || (!inputId && !current?.retryable)) return;
+    const target = inputId ?? current?.runId;
+    if (!target) return;
+    const action = inputId ?? 'retry:' + current?.taskId;
+    await sendSubmit(inputId, target, action);
+  }
+
+  function retrySubmit() {
+    const failed = failedSubmitRef.current;
+    if (!failed || lock.current) return;
+    void sendSubmit(failed.inputId, failed.target, failed.action);
+  }
+
+  function reloadRun() {
+    setRunError(null);
+    setLoading(true);
+    setRevision((value) => value + 1);
+  }
 
   return {
     run: current,
@@ -260,8 +314,10 @@ export function useBacktestRun(
     error,
     progress: current ? progress : undefined,
     loading,
+    taskLoading,
     busy,
     submit,
+    retrySubmit,
     refresh: reloadRun,
     reloadRun,
     reloadTask: () => reloadTaskRef.current(),
