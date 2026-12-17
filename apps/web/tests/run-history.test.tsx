@@ -269,6 +269,7 @@ it('retries a failed start submission with the same idempotency key from the err
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await waitFor(() => expect(startRun).toHaveBeenCalledTimes(2));
   expect(vi.mocked(startRun).mock.calls[0][0]).toBe('run-input-1');
+  expect(vi.mocked(startRun).mock.calls[1][0]).toBe('run-input-1');
   expect(vi.mocked(startRun).mock.calls[0][1]).toBe(vi.mocked(startRun).mock.calls[1][1]);
   await waitFor(() =>
     expect(navigate).toHaveBeenCalledWith({
@@ -277,6 +278,89 @@ it('retries a failed start submission with the same idempotency key from the err
       runId: 'run-new',
     })
   );
+});
+
+it('invalidates a failed prepared submit retry when run conditions change', async () => {
+  vi.mocked(preflightRun).mockResolvedValue(prepared());
+  vi.mocked(startRun).mockRejectedValueOnce(new ApiError(503, 'down'));
+  await renderWorkspace();
+  fillRunInputs();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  await screen.findByText(/snap-1/);
+  await waitFor(() => expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: '开始回测' }));
+  expect(await screen.findByText('服务端请求失败，请稍后重试。')).toBeInTheDocument();
+  expect(startRun).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(startRun).mock.calls[0][0]).toBe('run-input-1');
+
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
+
+  expect(screen.queryByText('服务端请求失败，请稍后重试。')).toBeNull();
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeDisabled();
+  expect(startRun).toHaveBeenCalledTimes(1);
+});
+
+it('drops a failed prepared submit retry when the prepared input is invalidated', async () => {
+  vi.mocked(startRun).mockRejectedValueOnce(new ApiError(503, 'down'));
+  const { result } = renderHook(() => useBacktestRun(undefined, 'dual_ma', vi.fn()));
+  await act(async () => {
+    await result.current.submit('run-input-a');
+  });
+  expect(result.current.error).not.toBeNull();
+  act(() => result.current.invalidatePreparedSubmit());
+  expect(result.current.error).toBeNull();
+  await act(async () => {
+    result.current.retrySubmit();
+    await Promise.resolve();
+  });
+  expect(startRun).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a failed existing run retry after condition changes and reuses its key', async () => {
+  vi.mocked(fetchRun).mockResolvedValue({
+    ...run,
+    status: 'failed',
+    retryable: true,
+    reportId: undefined,
+    error: 'boom',
+  });
+  vi.mocked(fetchTask).mockResolvedValue({
+    id: 't2',
+    type: 'backtest',
+    status: 'failed',
+    payload: {},
+    submittedAt: 1,
+  });
+  vi.mocked(retryRun)
+    .mockRejectedValueOnce(new ApiError(503, 'offline'))
+    .mockResolvedValue({ runId: 'r1', taskId: 't3', status: 'pending' });
+  render(
+    <RunWorkspace
+      language="zh"
+      runId="r1"
+      strategy={getStrategies('zh').find((s) => s.id === 'dual_ma')!}
+      navigate={vi.fn()}
+      ui={getUiCopy('zh')}
+    />
+  );
+  await screen.findByLabelText('标的');
+  fireEvent.click(await screen.findByRole('button', { name: '重试' }));
+  await waitFor(() => expect(retryRun).toHaveBeenCalledTimes(1));
+  const submitError = await screen.findByText('服务端请求失败，请稍后重试。');
+  const firstKey = vi.mocked(retryRun).mock.calls[0][1];
+  expect(vi.mocked(retryRun).mock.calls[0][0]).toBe('r1');
+
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
+
+  expect(screen.getByText('服务端请求失败，请稍后重试。')).toBeInTheDocument();
+  const alertButton = submitError.closest('[role="alert"]')?.querySelector('button');
+  expect(alertButton).not.toBeNull();
+  fireEvent.click(alertButton!);
+  await waitFor(() => expect(retryRun).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(retryRun).mock.calls[1][0]).toBe('r1');
+  expect(vi.mocked(retryRun).mock.calls[1][1]).toBe(firstKey);
+  expect(startRun).not.toHaveBeenCalled();
 });
 
 it('releases busy when the run detail read fails and still allows starting a prepared run', async () => {
@@ -378,16 +462,14 @@ it('shows English classified errors without raw server text or strategy tokens',
 
 it('keeps loaded run details when the task read fails and retries only the task GET', async () => {
   vi.mocked(fetchRun).mockResolvedValue(run);
-  vi.mocked(fetchTask)
-    .mockRejectedValueOnce(new ApiError(503, 'task down'))
-    .mockResolvedValueOnce({
-      id: 't2',
-      type: 'backtest',
-      status: 'running',
-      payload: {},
-      submittedAt: 1,
-      progress: 35,
-    });
+  vi.mocked(fetchTask).mockRejectedValueOnce(new ApiError(503, 'task down')).mockResolvedValueOnce({
+    id: 't2',
+    type: 'backtest',
+    status: 'running',
+    payload: {},
+    submittedAt: 1,
+    progress: 35,
+  });
   const close = vi.fn();
   vi.mocked(streamTask).mockReturnValue(close);
   render(<RunPage runId="r1" navigate={vi.fn()} language="zh" />);
@@ -476,6 +558,81 @@ it('ignores a late run response after switching to another runId', async () => {
   await flushMicrotasks();
   expect(result.current.run?.runId).toBe('r2');
   expect(result.current.run?.taskId).toBe('t9');
+});
+
+it('ignores a late successful submission after leaving the workspace', async () => {
+  const pending = deferred<Awaited<ReturnType<typeof startRun>>>();
+  vi.mocked(startRun).mockReturnValue(pending.promise);
+  const onStart = vi.fn();
+  const { result, unmount } = renderHook(() => useBacktestRun(undefined, 'dual_ma', onStart));
+  act(() => {
+    void result.current.submit('run-input-a');
+  });
+  expect(startRun).toHaveBeenCalledTimes(1);
+  unmount();
+  await act(async () => {
+    pending.resolve({ runId: 'run-late', taskId: 'task-late', status: 'pending' });
+    await pending.promise;
+    await Promise.resolve();
+  });
+  await flushMicrotasks();
+  expect(onStart).not.toHaveBeenCalled();
+});
+
+it('does not replace the current run when an earlier submission succeeds late', async () => {
+  const pending = deferred<Awaited<ReturnType<typeof startRun>>>();
+  const r2 = { ...run, runId: 'r2', taskId: 't9', reportId: 'report-2' };
+  vi.mocked(fetchRun).mockImplementation((id) =>
+    Promise.resolve(id === 'r1' ? { ...run, status: 'completed', reportId: 'report-1' } : r2)
+  );
+  vi.mocked(fetchTask).mockImplementation((id) =>
+    Promise.resolve({
+      id,
+      type: 'backtest' as const,
+      status: 'completed' as const,
+      payload: {},
+      submittedAt: 1,
+    })
+  );
+  vi.mocked(startRun).mockReturnValue(pending.promise);
+  const onStart = vi.fn();
+  const { result, rerender } = renderHook(
+    ({ runId }: { runId?: string }) => useBacktestRun(runId, undefined, onStart),
+    { initialProps: { runId: 'r1' } }
+  );
+  await waitFor(() => expect(result.current.run?.runId).toBe('r1'));
+  act(() => {
+    void result.current.submit('run-input-a');
+  });
+  expect(startRun).toHaveBeenCalledTimes(1);
+  rerender({ runId: 'r2' });
+  await waitFor(() => expect(result.current.run?.runId).toBe('r2'));
+  await act(async () => {
+    pending.resolve({ runId: 'run-late', taskId: 'task-late', status: 'pending' });
+    await pending.promise;
+    await Promise.resolve();
+  });
+  await flushMicrotasks();
+  expect(onStart).not.toHaveBeenCalled();
+  expect(result.current.run?.runId).toBe('r2');
+  expect(result.current.run?.taskId).toBe('t9');
+});
+
+it('navigates when a delayed submission succeeds while still on the original entry', async () => {
+  const pending = deferred<Awaited<ReturnType<typeof startRun>>>();
+  vi.mocked(startRun).mockReturnValue(pending.promise);
+  const onStart = vi.fn();
+  const { result } = renderHook(() => useBacktestRun(undefined, 'dual_ma', onStart));
+  act(() => {
+    void result.current.submit('run-input-a');
+  });
+  expect(startRun).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    pending.resolve({ runId: 'run-new', taskId: 'task-new', status: 'pending' });
+    await pending.promise;
+    await Promise.resolve();
+  });
+  expect(onStart).toHaveBeenCalledWith('run-new');
 });
 
 it('retries a failed run with the same idempotency key and keeps the submit lock', async () => {
@@ -1096,10 +1253,9 @@ it('uses run input strategy for research links and English copy', () => {
   );
   expect(screen.getByText('No orders in this run')).toBeInTheDocument();
   expect(screen.getByText('No trades in this run')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'View research notes for this strategy' })).toHaveAttribute(
-    'href',
-    '?page=research&strategyId=rsi'
-  );
+  expect(
+    screen.getByRole('link', { name: 'View research notes for this strategy' })
+  ).toHaveAttribute('href', '?page=research&strategyId=rsi');
   expect(container.textContent).not.toMatch(/[\u4e00-\u9fff]/u);
 });
 
@@ -1256,13 +1412,117 @@ it('shows preflight issues and keeps start disabled when preflight rejects', asy
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('预检失败');
   expect(alert).toHaveTextContent('2024-01-05');
+  expect(screen.queryByRole('button', { name: '读取最新配置' })).toBeNull();
+  expect(screen.queryByText(/策略配置已在其他窗口更新/)).toBeNull();
   expect(screen.getByRole('button', { name: '开始回测' })).toBeDisabled();
+});
+
+it('recovers from a preflight config hash conflict by loading latest config before re-preflighting', async () => {
+  vi.mocked(fetchStrategyConfig)
+    .mockResolvedValueOnce(configRecord({ short_period: 5, long_period: 20 }, 'hash-1', true))
+    .mockResolvedValueOnce(
+      configRecord({ short_period: 12, long_period: 30 }, 'latest-hash', true)
+    );
+  vi.mocked(preflightRun)
+    .mockResolvedValueOnce(prepared())
+    .mockRejectedValueOnce(
+      new ApiError(409, 'Config hash conflict', {
+        code: 'CONFIG_HASH_CONFLICT',
+        message: '配置已更新，请刷新',
+        issues: [{ code: 'CONFIG_HASH_CONFLICT', message: '配置已更新，请刷新' }],
+      })
+    )
+    .mockResolvedValueOnce(prepared({ runInputId: 'run-input-2', snapshotId: 'snap-2' }));
+  await renderWorkspace();
+  fillRunInputs('2024-01-10');
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  await screen.findByText(/snap-1/);
+  await waitFor(() => expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled());
+
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  const conflictAlert = await screen.findByRole('alert');
+  expect(conflictAlert).toHaveTextContent(
+    '策略配置已在其他窗口更新，请读取最新配置并确认后重新预检。'
+  );
+  expect(screen.queryByText(/snap-1/)).toBeNull();
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeDisabled();
+  expect(screen.getByLabelText('标的')).toHaveValue('600519.SH');
+  expect(screen.getByLabelText('基准')).toHaveValue('000300.SH');
+  expect(screen.getByLabelText('起始日期')).toHaveValue('2024-01-01');
+  expect(screen.getByLabelText('结束日期')).toHaveValue('2024-01-10');
+  expect(screen.getByLabelText('短均线周期')).toHaveValue(5);
+  expect(screen.getByRole('button', { name: '预检' })).toBeEnabled();
+
+  fireEvent.click(screen.getByRole('button', { name: '读取最新配置' }));
+  await waitFor(() => expect(screen.getByLabelText('短均线周期')).toHaveValue(12));
+  expect(screen.getByLabelText('标的')).toHaveValue('600519.SH');
+  expect(screen.getByLabelText('起始日期')).toHaveValue('2024-01-01');
+  expect(screen.getByLabelText('结束日期')).toHaveValue('2024-01-10');
+  expect(await screen.findByText('已读取最新配置，请确认后重新预检。')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '预检' })).toBeEnabled();
+  expect(fetchStrategyConfig).toHaveBeenCalledTimes(2);
+
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  await screen.findByText(/snap-2/);
+  expect(vi.mocked(preflightRun).mock.calls.at(-1)?.[0]).toEqual(
+    expect.objectContaining({
+      configHash: 'latest-hash',
+      symbol: '600519.SH',
+      benchmark: '000300.SH',
+      startDate: '2024-01-01',
+      endDate: '2024-01-10',
+    })
+  );
+  await waitFor(() => expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled());
+});
+
+it('keeps preflight conflict recoverable when loading latest config fails', async () => {
+  vi.mocked(fetchStrategyConfig)
+    .mockResolvedValueOnce(configRecord({ short_period: 5, long_period: 20 }, 'hash-1', true))
+    .mockRejectedValueOnce(new ApiError(503, 'latest down'))
+    .mockResolvedValueOnce(
+      configRecord({ short_period: 12, long_period: 30 }, 'latest-hash', true)
+    );
+  vi.mocked(preflightRun)
+    .mockRejectedValueOnce(
+      new ApiError(409, 'Config hash conflict', {
+        code: 'CONFIG_HASH_CONFLICT',
+        message: '配置已更新，请刷新',
+      })
+    )
+    .mockResolvedValueOnce(prepared());
+  await renderWorkspace();
+  fillRunInputs('2024-01-10');
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '策略配置已在其他窗口更新，请读取最新配置并确认后重新预检。'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '读取最新配置' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('读取最新配置失败'));
+  const conflictAlert = screen.getByRole('alert');
+  expect(conflictAlert).toHaveTextContent('策略配置已在其他窗口更新');
+  expect(conflictAlert).toHaveTextContent('服务端请求失败，请稍后重试。');
+  expect(screen.getByLabelText('结束日期')).toHaveValue('2024-01-10');
+  const retryLatest = screen.getByRole('button', { name: '读取最新配置' });
+  expect(retryLatest).toBeEnabled();
+  fireEvent.click(retryLatest);
+  await waitFor(() => expect(screen.getByLabelText('短均线周期')).toHaveValue(12));
+  expect(await screen.findByText('已读取最新配置，请确认后重新预检。')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  await screen.findByText(/snap-1/);
+  expect(vi.mocked(preflightRun).mock.calls.at(-1)?.[0]).toEqual(
+    expect.objectContaining({ configHash: 'latest-hash', endDate: '2024-01-10' })
+  );
 });
 
 it('preserves edited params on conflict and reloads latest config before saving again', async () => {
   vi.mocked(fetchStrategyConfig)
     .mockResolvedValueOnce(configRecord({ short_period: 5, long_period: 20 }, 'hash-1', true))
-    .mockResolvedValueOnce(configRecord({ short_period: 12, long_period: 30 }, 'latest-hash', true));
+    .mockResolvedValueOnce(
+      configRecord({ short_period: 12, long_period: 30 }, 'latest-hash', true)
+    );
   vi.mocked(saveStrategyConfig)
     .mockRejectedValueOnce(
       new ApiError(409, 'Config hash conflict', {
@@ -1317,7 +1577,9 @@ it('keeps conflict state and retry entry when loading latest config fails', asyn
   vi.mocked(fetchStrategyConfig)
     .mockResolvedValueOnce(configRecord({ short_period: 5, long_period: 20 }, 'hash-1', true))
     .mockImplementationOnce(() => latestAttempt.promise)
-    .mockResolvedValueOnce(configRecord({ short_period: 12, long_period: 30 }, 'latest-hash', true));
+    .mockResolvedValueOnce(
+      configRecord({ short_period: 12, long_period: 30 }, 'latest-hash', true)
+    );
   vi.mocked(saveStrategyConfig)
     .mockRejectedValueOnce(
       new ApiError(409, 'Config hash conflict', {
@@ -1755,11 +2017,7 @@ it('reads the SSE report ID and releases the stream on unmount', async () => {
   const view = render(<RunPage language="zh" runId="r1" navigate={vi.fn()} />);
   await waitFor(() => expect(streamTask).toHaveBeenCalled());
   act(() =>
-    vi
-      .mocked(streamTask)
-      .mock.calls.at(
-        -1
-      )?.[1]({ type: 'progress', taskId: 't2', percent: 42 })
+    vi.mocked(streamTask).mock.calls.at(-1)?.[1]({ type: 'progress', taskId: 't2', percent: 42 })
   );
   expect(screen.getByText('42%')).toBeInTheDocument();
   act(() =>

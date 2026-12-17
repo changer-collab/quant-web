@@ -217,11 +217,7 @@ export function RunStatus({
             <CompletedReport key={run.reportId} id={run.reportId} language={language} />
           )}
           {run.error && <p role="alert">{run.error}</p>}
-          {taskLoading && (
-            <p role="status">
-              {c.loading}
-            </p>
-          )}
+          {taskLoading && <p role="status">{c.loading}</p>}
           {taskError && (
             <div role="alert">
               <p>{describeApiError(taskError, ui)}</p>
@@ -295,6 +291,7 @@ type PreflightState =
   | { status: 'idle' }
   | { status: 'checking' }
   | { status: 'ready' }
+  | { status: 'conflict'; error: unknown }
   | { status: 'failed'; error: unknown };
 
 type CoverageState =
@@ -359,6 +356,12 @@ function preflightErrorMessage(error: unknown, ui: UiCopy, fallback: string): st
     if (issues) return issues;
   }
   return errorMessage(error, ui, fallback);
+}
+
+function isPreflightConfigConflict(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.status === 409 && error.body?.code === 'CONFIG_HASH_CONFLICT'
+  );
 }
 
 function effectiveParams(
@@ -443,6 +446,7 @@ export function RunWorkspace({
   const [params, setParams] = useState<Record<string, number>>({});
   const [draft, setDraft] = useState(defaults);
   const [saveState, setSaveState] = useState<SaveState>({ status: 'idle' });
+  const [reloadedFor, setReloadedFor] = useState<'save' | 'preflight' | null>(null);
   const [latestState, setLatestState] = useState<LatestConfigState>({ status: 'idle' });
   const [prepared, setPrepared] = useState<PreparedRun | null>(null);
   const [preflightState, setPreflightState] = useState<PreflightState>({ status: 'idle' });
@@ -551,6 +555,7 @@ export function RunWorkspace({
   }
 
   function resetPreflightStages() {
+    controller.invalidatePreparedSubmit();
     version.current += 1;
     abortCoverage();
     abortFormalChart();
@@ -679,7 +684,12 @@ export function RunWorkspace({
     } catch (error) {
       if (requestVersion !== version.current) return;
       setPrepared(null);
-      setPreflightState({ status: 'failed', error });
+      if (isPreflightConfigConflict(error)) {
+        setLatestState({ status: 'idle' });
+        setPreflightState({ status: 'conflict', error });
+      } else {
+        setPreflightState({ status: 'failed', error });
+      }
     }
   }
 
@@ -691,6 +701,7 @@ export function RunWorkspace({
     const values = effectiveParams(strategy, params, savedConfig?.params);
     const expectedHash = savedConfig?.hash;
     cancelLatest();
+    setReloadedFor(null);
     setSaveState({ status: 'saving' });
     try {
       const result = await saveStrategyConfig(
@@ -746,6 +757,7 @@ export function RunWorkspace({
 
   async function handleLoadLatest() {
     if (latestState.status === 'loading') return;
+    const reloadSource = preflightState.status === 'conflict' ? 'preflight' : 'save';
     const seq = ++latestSeq.current;
     latestController.current?.abort();
     const controller = new AbortController();
@@ -762,6 +774,7 @@ export function RunWorkspace({
       setParams({});
       setConfigState({ status: 'ready', record });
       setSaveState({ status: 'reloaded' });
+      setReloadedFor(reloadSource);
       setLatestState({ status: 'idle' });
       resetPreflightStages();
       clearDraftChart();
@@ -773,6 +786,12 @@ export function RunWorkspace({
   }
 
   const configError = configState.status === 'error' ? configState.error : null;
+  const conflictKind =
+    saveState.status === 'conflict'
+      ? 'save'
+      : preflightState.status === 'conflict'
+        ? 'preflight'
+        : null;
 
   return (
     <>
@@ -907,10 +926,10 @@ export function RunWorkspace({
                 </button>
               </div>
             </form>
-            {saveState.status === 'conflict' ? (
+            {conflictKind ? (
               <div>
                 <p role="alert">
-                  {c.configConflict}
+                  {conflictKind === 'preflight' ? c.preflightConfigConflict : c.configConflict}
                   {latestState.status === 'error' && (
                     <>
                       {' '}
@@ -921,9 +940,7 @@ export function RunWorkspace({
                     </>
                   )}
                 </p>
-                {latestState.status === 'loading' && (
-                  <p role="status">{c.loadingLatest}</p>
-                )}
+                {latestState.status === 'loading' && <p role="status">{c.loadingLatest}</p>}
                 <button
                   type="button"
                   disabled={latestState.status === 'loading'}
@@ -933,23 +950,21 @@ export function RunWorkspace({
                 </button>
               </div>
             ) : saveState.status === 'error' ? (
-              <p role="alert">
-                {formatDetail(c.save, errorMessage(saveState.error, ui, c.save))}
-              </p>
+              <p role="alert">{formatDetail(c.save, errorMessage(saveState.error, ui, c.save))}</p>
             ) : saveState.status === 'saving' ? (
               <p role="status">{c.savingConfig}</p>
             ) : saveState.status === 'saved' && !needsSave ? (
               <p role="status">{c.configSaved}</p>
             ) : saveState.status === 'reloaded' && !needsSave ? (
-              <p role="status">{c.configReloaded}</p>
+              <p role="status">
+                {reloadedFor === 'preflight' ? c.preflightConfigReloaded : c.configReloaded}
+              </p>
             ) : needsSave ? (
               <p role="status">{c.saveRequired}</p>
             ) : (
               <p role="status">{c.configSaved}</p>
             )}
-            {preflightState.status === 'checking' && (
-              <p role="status">{c.preflightChecking}</p>
-            )}
+            {preflightState.status === 'checking' && <p role="status">{c.preflightChecking}</p>}
             {preflightState.status === 'ready' && <p role="status">{c.preflightPassed}</p>}
             {preflightState.status === 'failed' && (
               <p role="alert">
@@ -961,9 +976,7 @@ export function RunWorkspace({
             )}
             <div className={s.row}>
               <span>{c.coverage}</span>
-              {coverageState.status === 'loading' && (
-                <span role="status">{c.coverageLoading}</span>
-              )}
+              {coverageState.status === 'loading' && <span role="status">{c.coverageLoading}</span>}
               {coverageState.status === 'ready' && (
                 <>
                   <strong>

@@ -39,14 +39,22 @@ export function useBacktestRun(
     action: string;
   } | null>(null);
   const lastRunIdRef = useRef(runId);
+  const submitTokenRef = useRef(0);
+  const preparedSubmitEpochRef = useRef(0);
+  const activeSubmitRef = useRef<{ token: number; inputId?: string } | null>(null);
 
   if (lastRunIdRef.current !== runId) {
     lastRunIdRef.current = runId;
+    submitTokenRef.current += 1;
+    preparedSubmitEpochRef.current += 1;
+    activeSubmitRef.current = null;
+    lock.current = false;
     setRun(undefined);
     setRunError(null);
     setTaskError(null);
     setError(null);
     setProgress(undefined);
+    setSending(false);
     setLoading(Boolean(runId));
     setTaskLoading(false);
     taskLoadingRef.current = false;
@@ -57,6 +65,9 @@ export function useBacktestRun(
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      submitTokenRef.current += 1;
+      activeSubmitRef.current = null;
+      lock.current = false;
       runSeqRef.current += 1;
       taskSeqRef.current += 1;
       runAbortRef.current?.abort();
@@ -254,36 +265,52 @@ export function useBacktestRun(
     sending ||
     Boolean(
       runId &&
-        !runUnavailableWithoutData &&
-        (!current || current.status === 'pending' || current.status === 'running')
+      !runUnavailableWithoutData &&
+      (!current || current.status === 'pending' || current.status === 'running')
     );
 
   async function sendSubmit(inputId: string | undefined, target: string, action: string) {
-    if (lock.current) return;
+    if (lock.current || !mountedRef.current) return;
+    const token = ++submitTokenRef.current;
+    const originRunId = activeRunIdRef.current;
+    const preparedEpoch = inputId !== undefined ? preparedSubmitEpochRef.current : null;
+    const isCurrentContext = () =>
+      mountedRef.current &&
+      token === submitTokenRef.current &&
+      activeRunIdRef.current === originRunId &&
+      (preparedEpoch === null || preparedEpoch === preparedSubmitEpochRef.current);
     lock.current = true;
+    activeSubmitRef.current = { token, inputId };
     setSending(true);
     setError(null);
     if (intent.current.action !== action) {
       intent.current = { action, key: window.crypto.randomUUID() };
     }
-    failedSubmitRef.current = { inputId, target, action };
     try {
       const next = inputId
         ? await startRun(inputId, intent.current.key)
         : await retryRun(target, intent.current.key);
+      if (!isCurrentContext()) return;
       intent.current.action = '';
       failedSubmitRef.current = null;
+      activeSubmitRef.current = null;
       setRun(undefined);
       setRunError(null);
       setTaskError(null);
       setError(null);
-      if (next.runId === runId) setRevision((value) => value + 1);
+      if (next.runId === originRunId) setRevision((value) => value + 1);
       else onStart(next.runId);
     } catch (submitFailure) {
+      if (!isCurrentContext()) return;
+      failedSubmitRef.current = { inputId, target, action };
+      activeSubmitRef.current = null;
       setError(toError(submitFailure));
     } finally {
-      lock.current = false;
-      setSending(false);
+      if (token === submitTokenRef.current) {
+        activeSubmitRef.current = null;
+        lock.current = false;
+        if (mountedRef.current) setSending(false);
+      }
     }
   }
 
@@ -297,8 +324,22 @@ export function useBacktestRun(
 
   function retrySubmit() {
     const failed = failedSubmitRef.current;
-    if (!failed || lock.current) return;
+    if (!failed || lock.current || !mountedRef.current) return;
     void sendSubmit(failed.inputId, failed.target, failed.action);
+  }
+
+  function invalidatePreparedSubmit() {
+    preparedSubmitEpochRef.current += 1;
+    if (failedSubmitRef.current?.inputId !== undefined) {
+      failedSubmitRef.current = null;
+      if (mountedRef.current) setError(null);
+    }
+    if (activeSubmitRef.current?.inputId !== undefined) {
+      submitTokenRef.current += 1;
+      activeSubmitRef.current = null;
+      lock.current = false;
+      if (mountedRef.current) setSending(false);
+    }
   }
 
   function reloadRun() {
@@ -318,6 +359,7 @@ export function useBacktestRun(
     busy,
     submit,
     retrySubmit,
+    invalidatePreparedSubmit,
     refresh: reloadRun,
     reloadRun,
     reloadTask: () => reloadTaskRef.current(),

@@ -2048,13 +2048,15 @@ export const runCopy = {
   saveConfig: 'Save config',
   savingConfig: 'Saving config…',
   configSaved: 'Config saved',
-  configConflict:
-    'The saved config changed. Load the latest config, review it, then save again.',
+  configConflict: 'The saved config changed. Load the latest config, review it, then save again.',
+  preflightConfigConflict:
+    'The strategy config was updated in another window. Load the latest config, review it, then preflight again.',
   loadLatest: 'Load latest config',
   loadingLatest: 'Loading latest config…',
   loadLatestFailed: 'Failed to load latest config',
   configLoadFailed: 'Failed to load config',
   configReloaded: 'Latest config loaded. Review it and save again.',
+  preflightConfigReloaded: 'Latest config loaded. Review it and preflight again.',
   saveRequired: 'Save the config first',
   chartLoading: 'Loading chart…',
   chartFailed: 'Chart failed to load',
