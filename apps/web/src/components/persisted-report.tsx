@@ -130,7 +130,7 @@ export function PersistedReport({
   const runId = report.runId ?? (typeof data.runId === 'string' ? data.runId : undefined);
   const strategyName = typeof report.strategyName === 'string' ? report.strategyName.trim() : '';
   const runInputStrategyId = typeof input?.strategyId === 'string' ? input.strategyId.trim() : '';
-  const strategyId = strategyName || runInputStrategyId || undefined;
+  const strategyId = runInputStrategyId || strategyName || undefined;
 
   const textValue = (value: unknown) => {
     if (typeof value === 'string') return value.trim() ? value : c.fieldMissing;

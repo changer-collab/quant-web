@@ -868,6 +868,43 @@ it('renders missing markers for invalid rows while keeping valid rows and zero v
   );
 });
 
+it('prefers run input strategy id over report display name for research links', () => {
+  render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({
+        strategyName: 'Dual',
+        reportData: {
+          runInput: { strategyId: 'dual_ma' },
+          orders: [],
+          trades: [],
+        },
+      })}
+    />
+  );
+  expect(screen.getByRole('link', { name: '查看该策略的研究沉淀' })).toHaveAttribute(
+    'href',
+    '?page=research&strategyId=dual_ma'
+  );
+});
+
+it('omits research link when no strategy id is available', () => {
+  render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({
+        strategyName: '',
+        reportData: {
+          runInput: { initialCash: 100000 },
+          orders: [],
+          trades: [],
+        },
+      })}
+    />
+  );
+  expect(screen.queryByRole('link', { name: '查看该策略的研究沉淀' })).toBeNull();
+});
+
 it('uses run input strategy for research links and English copy', () => {
   const { container } = render(
     <PersistedReport
