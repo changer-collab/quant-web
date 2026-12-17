@@ -1,11 +1,22 @@
 import { fetchReport } from '../src/api/reports';
 vi.mock('../src/api/reports', () => ({ fetchReport: vi.fn().mockResolvedValue(null) }));
 import { act, fireEvent, render, screen, waitFor, renderHook } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { RunPage, RunWorkspace } from '../src/components/run-workspace';
 import { PersistedReport } from '../src/components/persisted-report';
 import { useBacktestRun } from '../src/hooks/useBacktestRun';
-import { fetchRun, startRun, preflightRun, fetchRunPreview } from '../src/api/runs';
+import {
+  fetchRun,
+  startRun,
+  preflightRun,
+  fetchRunPreview,
+  fetchResearchCoverage,
+  type PreparedRun,
+  type ResearchCoverage,
+} from '../src/api/runs';
+import { fetchStrategyConfig, saveStrategyConfig } from '../src/api/strategies-config';
+import { fetchPreview } from '../src/api/preview';
+import type { PreviewResponse } from '../src/data/types';
 import { fetchTask, streamTask } from '../src/api/tasks';
 import { ApiError } from '../src/api/client';
 import { getStrategies, getUiCopy } from '../src/appData';
@@ -13,9 +24,10 @@ import { getStrategies, getUiCopy } from '../src/appData';
 vi.mock('../src/components/kline-chart', () => ({ KlineChart: () => null }));
 vi.mock('../src/api/tasks', () => ({ fetchTask: vi.fn(), streamTask: vi.fn() }));
 vi.mock('../src/api/strategies-config', () => ({
-  fetchStrategyConfig: async () => ({ configSnapshot: { params: {} } }),
-  saveStrategyConfig: async () => ({ saved: true, configSnapshot: { hash: 'hash1' } }),
+  fetchStrategyConfig: vi.fn(),
+  saveStrategyConfig: vi.fn(),
 }));
+vi.mock('../src/api/preview', () => ({ fetchPreview: vi.fn() }));
 vi.mock('../src/api/runs', () => ({
   fetchRun: vi.fn(),
   startRun: vi.fn(),
@@ -23,8 +35,108 @@ vi.mock('../src/api/runs', () => ({
   fetchRunPreview: vi.fn(),
   fetchRuns: async () => [],
   fetchInstruments: async () => [{ symbol: '600519.SH', timeframes: ['1d'] }],
-  fetchResearchCoverage: async () => ({ status: 'covered' }),
+  fetchResearchCoverage: vi.fn(),
 }));
+
+function configRecord(
+  params: Record<string, unknown> = { short_period: 5, long_period: 20 },
+  hash = 'hash-1',
+  persisted = true
+) {
+  return {
+    persisted,
+    configSnapshot: { strategy: 'dual_ma', hash, params },
+    config_json: params,
+    hash,
+    updated_at: 1,
+  };
+}
+
+function previewResponse(fingerprint = 'formal') {
+  return {
+    symbol: '600519.SH',
+    bars: [],
+    overlays: [],
+    signals: [],
+    pagination: { has_more: false, next_cursor: null },
+    fingerprint,
+    engine_version: '1',
+  } as PreviewResponse;
+}
+
+function coverageResponse(status: ResearchCoverage['status'] = 'covered') {
+  return {
+    status,
+    source: 'research',
+    symbol: '600519.SH',
+    benchmark: '000300.SH',
+    requested: { start: '2024-01-01', end: '2024-01-10' },
+    actual: {
+      firstDate: '2024-01-02',
+      lastDate: '2024-01-10',
+      expectedDays: 8,
+      tradingDays: 8,
+      suspendedDays: 0,
+      missingDates: [],
+      missingBenchmarkDates: [],
+      unavailableDates: [],
+      unknownYears: [],
+    },
+    lastSync: null,
+  } as ResearchCoverage;
+}
+
+function prepared(overrides: Partial<PreparedRun> = {}): PreparedRun {
+  return {
+    runInputId: 'run-input-1',
+    snapshotId: 'snap-1',
+    startDate: '2024-01-02',
+    endDate: '2024-01-08',
+    warmupStartDate: '2023-12-01',
+    ...overrides,
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function renderWorkspace() {
+  render(
+    <RunWorkspace
+      language="zh"
+      strategy={getStrategies('zh').find((s) => s.id === 'dual_ma')!}
+      navigate={vi.fn()}
+      ui={getUiCopy('zh')}
+    />
+  );
+  await screen.findByLabelText('标的');
+}
+
+function fillRunInputs(endDate = '2024-01-10') {
+  fireEvent.change(screen.getByLabelText('标的'), { target: { value: '600519.SH' } });
+  fireEvent.change(screen.getByLabelText('起始日期'), { target: { value: '2024-01-01' } });
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: endDate } });
+}
+
+beforeEach(() => {
+  vi.mocked(fetchStrategyConfig).mockReset();
+  vi.mocked(saveStrategyConfig).mockReset();
+  vi.mocked(fetchPreview).mockReset();
+  vi.mocked(fetchResearchCoverage).mockReset();
+  vi.mocked(preflightRun).mockReset();
+  vi.mocked(fetchRunPreview).mockReset();
+  vi.mocked(startRun).mockReset();
+  vi.mocked(fetchStrategyConfig).mockResolvedValue(configRecord());
+  vi.mocked(fetchResearchCoverage).mockResolvedValue(coverageResponse());
+  vi.mocked(fetchRunPreview).mockResolvedValue(previewResponse());
+});
 const run = {
   runId: 'r1',
   strategyId: 'dual_ma',
@@ -109,56 +221,282 @@ it('locks concurrent submissions and retains a key only for retransmission', asy
   expect(mock.mock.calls[0][1]).toBe(mock.mock.calls[1][1]);
   expect(mock.mock.calls[2][1]).not.toBe(mock.mock.calls[1][1]);
 });
-it('blocks failed preflight and invalidates a prepared input when a date changes', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ status: 'covered' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    )
+it('requires saving an unsaved config before preflight and uses the saved hash', async () => {
+  vi.mocked(fetchStrategyConfig).mockResolvedValue(
+    configRecord({ short_period: 5, long_period: 20 }, 'ignored-hash', false)
   );
-  vi.mocked(preflightRun)
-    .mockRejectedValueOnce(
-      new ApiError(422, 'failed', {
-        issues: [{ date: '2024-01-05', code: 'GAP', message: 'missing' }],
-      })
-    )
-    .mockResolvedValue({
-      runInputId: 'input',
-      snapshotId: 'snap',
+  vi.mocked(saveStrategyConfig).mockResolvedValue({
+    saved: true,
+    configSnapshot: {
+      strategy: 'dual_ma',
+      hash: 'saved-hash',
+      params: { short_period: 5, long_period: 20 },
+    },
+  });
+  vi.mocked(preflightRun).mockResolvedValue(prepared());
+  await renderWorkspace();
+  fillRunInputs();
+  expect(screen.getByRole('button', { name: '预检' })).toBeDisabled();
+  expect(screen.getByText('请先保存配置')).toBeInTheDocument();
+  expect(saveStrategyConfig).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  expect(await screen.findByText('配置已保存')).toBeInTheDocument();
+  expect(saveStrategyConfig).toHaveBeenCalledWith(
+    'dual_ma',
+    'non_factor',
+    'trend_cta',
+    expect.objectContaining({ short_period: 5, long_period: 20 }),
+    undefined,
+    { throwOnError: true }
+  );
+  expect(screen.getByRole('button', { name: '预检' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  expect(await screen.findByText(/snap-1/)).toBeInTheDocument();
+  expect(preflightRun).toHaveBeenCalledWith(
+    expect.objectContaining({
+      strategyId: 'dual_ma',
+      configHash: 'saved-hash',
+      symbol: '600519.SH',
+      benchmark: '000300.SH',
       startDate: '2024-01-01',
       endDate: '2024-01-10',
-      warmupStartDate: '2023-12-01',
-    });
-  vi.mocked(fetchRunPreview).mockResolvedValue({} as Awaited<ReturnType<typeof fetchRunPreview>>);
-  render(
-    <RunWorkspace
-      language="zh"
-      strategy={getStrategies('zh').find((s) => s.id === 'dual_ma')!}
-      navigate={vi.fn()}
-      ui={getUiCopy('zh')}
-    />
+    })
   );
-  await screen.findByText('600519.SH');
-  for (const [label, value] of [
-    ['标的', '600519.SH'],
-    ['起始日期', '2024-01-01'],
-    ['结束日期', '2024-01-10'],
-  ])
-    fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  const check = screen.getByText('保存并预检');
-  fireEvent.submit(check.closest('form')!);
-  expect(await screen.findByRole('alert')).toHaveTextContent('2024-01-05');
-  expect(screen.getByText('开始回测')).toBeDisabled();
-  fireEvent.submit(check.closest('form')!);
-  await waitFor(() => expect(screen.getByText('开始回测')).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled());
+});
+
+it('preflights directly from a persisted matching snapshot and invalidates after changes', async () => {
+  vi.mocked(preflightRun).mockResolvedValue(prepared());
+  vi.mocked(saveStrategyConfig).mockResolvedValue({
+    saved: true,
+    configSnapshot: {
+      strategy: 'dual_ma',
+      hash: 'hash-2',
+      params: { short_period: 7, long_period: 20 },
+    },
+  });
+  await renderWorkspace();
+  fillRunInputs();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  expect(await screen.findByText(/snap-1/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled());
+  expect(saveStrategyConfig).not.toHaveBeenCalled();
+  expect(preflightRun).toHaveBeenCalledWith(expect.objectContaining({ configHash: 'hash-1' }));
   expect(screen.getByText('已覆盖')).toBeInTheDocument();
   expect(screen.queryByText('covered')).toBeNull();
   fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
-  expect(screen.getByText('开始回测')).toBeDisabled();
-  vi.unstubAllGlobals();
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '预检' })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('短均线周期'), { target: { value: '7' } });
+  expect(screen.getByRole('button', { name: '预检' })).toBeDisabled();
+  expect(screen.getByText('请先保存配置')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  expect(await screen.findByText('配置已保存')).toBeInTheDocument();
+  expect(saveStrategyConfig).toHaveBeenCalledWith(
+    'dual_ma',
+    'non_factor',
+    'trend_cta',
+    expect.objectContaining({ short_period: 7, long_period: 20 }),
+    'hash-1',
+    { throwOnError: true }
+  );
+  expect(screen.getByRole('button', { name: '预检' })).toBeEnabled();
+});
+
+it('shows preflight issues and keeps start disabled when preflight rejects', async () => {
+  vi.mocked(preflightRun).mockRejectedValueOnce(
+    new ApiError(422, 'failed', {
+      issues: [{ date: '2024-01-05', code: 'GAP', message: 'missing' }],
+    })
+  );
+  await renderWorkspace();
+  fillRunInputs();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('预检失败');
+  expect(alert).toHaveTextContent('2024-01-05');
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeDisabled();
+});
+
+it('preserves edited params on conflict and reloads latest config before saving again', async () => {
+  vi.mocked(fetchStrategyConfig)
+    .mockResolvedValueOnce(configRecord({ short_period: 5, long_period: 20 }, 'hash-1', true))
+    .mockResolvedValueOnce(configRecord({ short_period: 12, long_period: 30 }, 'latest-hash', true));
+  vi.mocked(saveStrategyConfig)
+    .mockRejectedValueOnce(
+      new ApiError(409, 'Config hash conflict', {
+        error: 'Config hash conflict',
+        currentHash: 'latest-hash',
+        currentSnapshot: configRecord({ short_period: 12, long_period: 30 }, 'latest-hash', true)
+          .configSnapshot,
+      })
+    )
+    .mockResolvedValueOnce({
+      saved: true,
+      configSnapshot: {
+        strategy: 'dual_ma',
+        hash: 'hash-3',
+        params: { short_period: 12, long_period: 30 },
+      },
+    });
+  vi.mocked(preflightRun).mockResolvedValue(prepared());
+  await renderWorkspace();
+  fillRunInputs();
+  const shortPeriod = screen.getByLabelText('短均线周期');
+  fireEvent.change(shortPeriod, { target: { value: '9' } });
+  expect(shortPeriod).toHaveValue(9);
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  const conflictAlert = await screen.findByRole('alert');
+  expect(conflictAlert).toHaveTextContent('读取最新配置');
+  expect(shortPeriod).toHaveValue(9);
+  fireEvent.click(screen.getByRole('button', { name: '读取最新配置' }));
+  await waitFor(() => expect(shortPeriod).toHaveValue(12));
+  expect(fetchStrategyConfig).toHaveBeenCalledTimes(2);
+  expect(await screen.findByText('已读取最新配置，请确认后再次保存。')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  expect(await screen.findByText('配置已保存')).toBeInTheDocument();
+  expect(saveStrategyConfig).toHaveBeenLastCalledWith(
+    'dual_ma',
+    'non_factor',
+    'trend_cta',
+    expect.objectContaining({ short_period: 12, long_period: 30 }),
+    'latest-hash',
+    { throwOnError: true }
+  );
+  expect(screen.getByRole('button', { name: '预检' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  await waitFor(() =>
+    expect(preflightRun).toHaveBeenCalledWith(expect.objectContaining({ configHash: 'hash-3' }))
+  );
+});
+
+it('keeps the prepared snapshot and start action when the formal chart fails', async () => {
+  vi.mocked(preflightRun).mockResolvedValue(prepared());
+  vi.mocked(fetchRunPreview)
+    .mockRejectedValueOnce(new Error('chart offline'))
+    .mockResolvedValueOnce(previewResponse('formal-ok'));
+  vi.mocked(startRun).mockResolvedValue({
+    runId: 'run-new',
+    taskId: 'task-new',
+    status: 'pending',
+  });
+  await renderWorkspace();
+  fillRunInputs();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  const snapshotLine = await screen.findByText(/snap-1/);
+  expect(snapshotLine).toHaveTextContent('2024-01-02');
+  expect(snapshotLine).toHaveTextContent('2024-01-08');
+  expect(snapshotLine).toHaveTextContent('2023-12-01');
+  const chartAlert = await screen.findByRole('alert');
+  expect(chartAlert).toHaveTextContent('chart offline');
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: '重试图表' }));
+  await waitFor(() => expect(fetchRunPreview).toHaveBeenCalledTimes(2));
+  expect(fetchRunPreview).toHaveBeenNthCalledWith(1, 'run-input-1');
+  expect(fetchRunPreview).toHaveBeenNthCalledWith(2, 'run-input-1');
+  expect(preflightRun).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: '开始回测' }));
+  await waitFor(() => expect(startRun).toHaveBeenCalledWith('run-input-1', expect.any(String)));
+});
+
+it('keeps preflight runnable when coverage summary fails and retries only coverage', async () => {
+  vi.mocked(fetchResearchCoverage)
+    .mockRejectedValueOnce(new Error('coverage offline'))
+    .mockResolvedValueOnce(coverageResponse('covered'));
+  vi.mocked(preflightRun).mockResolvedValue(prepared());
+  await renderWorkspace();
+  fillRunInputs();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  expect(await screen.findByText(/snap-1/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled());
+  expect(screen.getByText(/coverage offline/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '重试查询' }));
+  expect(await screen.findByText('已覆盖')).toBeInTheDocument();
+  expect(fetchResearchCoverage).toHaveBeenCalledTimes(2);
+  expect(preflightRun).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled();
+});
+
+it('ignores a late preflight response after the run input changes', async () => {
+  const first = deferred<PreparedRun>();
+  vi.mocked(preflightRun)
+    .mockImplementationOnce(() => first.promise)
+    .mockResolvedValueOnce(prepared({ runInputId: 'run-input-2', snapshotId: 'snap-2' }));
+  await renderWorkspace();
+  fillRunInputs();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  expect(await screen.findByText('预检中…')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
+  await act(async () => {
+    first.resolve(prepared({ snapshotId: 'old-snap' }));
+  });
+  expect(screen.queryByText(/old-snap/)).toBeNull();
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeDisabled();
+  expect(screen.queryByText('预检通过')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  expect(await screen.findByText(/snap-2/)).toBeInTheDocument();
+  expect(preflightRun).toHaveBeenLastCalledWith(expect.objectContaining({ endDate: '2024-01-11' }));
+});
+
+it('ignores a late formal chart response after the run input changes', async () => {
+  const oldChart = deferred<PreviewResponse>();
+  const newChart = deferred<PreviewResponse>();
+  vi.mocked(preflightRun)
+    .mockResolvedValueOnce(prepared({ runInputId: 'old-input', snapshotId: 'old-snap' }))
+    .mockResolvedValueOnce(prepared({ runInputId: 'new-input', snapshotId: 'new-snap' }));
+  vi.mocked(fetchRunPreview)
+    .mockImplementationOnce(() => oldChart.promise)
+    .mockImplementationOnce(() => newChart.promise);
+  await renderWorkspace();
+  fillRunInputs();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  expect(await screen.findByText(/old-snap/)).toBeInTheDocument();
+  expect(screen.getByText('图表加载中…')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
+  expect(screen.queryByText(/old-snap/)).toBeNull();
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeDisabled();
+  expect(screen.queryByText('图表加载中…')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  expect(await screen.findByText(/new-snap/)).toBeInTheDocument();
+  expect(screen.getByText('图表加载中…')).toBeInTheDocument();
+  expect(fetchRunPreview).toHaveBeenNthCalledWith(1, 'old-input');
+  expect(fetchRunPreview).toHaveBeenNthCalledWith(2, 'new-input');
+  await act(async () => {
+    oldChart.resolve(previewResponse('old-chart'));
+  });
+  expect(screen.getByText('图表加载中…')).toBeInTheDocument();
+  expect(screen.queryByText(/old-snap/)).toBeNull();
+  expect(screen.getByText(/new-snap/)).toBeInTheDocument();
+  await act(async () => {
+    newChart.resolve(previewResponse('new-chart'));
+  });
+  await waitFor(() => expect(screen.queryByText('图表加载中…')).toBeNull());
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled();
+});
+
+it('loads draft preview separately, shows an empty state, and retries draft only', async () => {
+  vi.mocked(fetchPreview)
+    .mockRejectedValueOnce(new Error('draft offline'))
+    .mockResolvedValueOnce(previewResponse('draft-empty'));
+  await renderWorkspace();
+  fillRunInputs();
+  fireEvent.click(screen.getByRole('button', { name: '草稿预览' }));
+  const draftAlert = await screen.findByRole('alert');
+  expect(draftAlert).toHaveTextContent('draft offline');
+  expect(preflightRun).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '重试草稿预览' }));
+  expect(await screen.findByText('当前标的暂无近期行情数据')).toBeInTheDocument();
+  expect(fetchPreview).toHaveBeenCalledTimes(2);
+  expect(fetchPreview).toHaveBeenCalledWith(
+    'dual_ma',
+    expect.objectContaining({
+      symbol: '600519.SH',
+      timeframe: '1d',
+      preview_params: expect.objectContaining({ short_period: 5, long_period: 20 }),
+    })
+  );
+  expect(screen.queryByText(/正式快照/)).toBeNull();
 });
 
 it('reads the SSE report ID and releases the stream on unmount', async () => {

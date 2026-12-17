@@ -2030,7 +2030,27 @@ export const enContent: LanguageContent = {
 };
 
 export const runCopy = {
-  preflight: 'Save and check',
+  preflight: 'Preflight',
+  preflightChecking: 'Preflighting…',
+  preflightPassed: 'Preflight passed',
+  preflightFailed: 'Preflight failed',
+  saveConfig: 'Save config',
+  savingConfig: 'Saving config…',
+  configSaved: 'Config saved',
+  configConflict:
+    'The saved config changed. Load the latest config, review it, then save again.',
+  loadLatest: 'Load latest config',
+  configReloaded: 'Latest config loaded. Review it and save again.',
+  saveRequired: 'Save the config first',
+  chartLoading: 'Loading chart…',
+  chartFailed: 'Chart failed to load',
+  retryChart: 'Retry chart',
+  draftLoading: 'Loading draft market data…',
+  draftFailed: 'Draft preview failed',
+  retryDraft: 'Retry draft preview',
+  draftEmpty: 'No recent market data for this symbol',
+  coverage: 'Data coverage',
+  coverageLoading: 'Checking coverage…',
   start: 'Start backtest',
   retry: 'Retry',
   draft: 'Draft preview',
