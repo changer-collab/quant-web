@@ -50,18 +50,21 @@ export function RunHistory({
       ) : (
         history.data.map((r) => (
           <div className={s.row} key={r.runId}>
+            <span>
+              {r.strategyId} · {new Date(r.submittedAt).toLocaleString(language)}
+            </span>
+            <strong>{r.status}</strong>
             <a
               className={buttons.secondaryAction}
               href={hrefFor({ page: 'backtest', runId: r.runId })}
             >
-              {r.strategyId} · {new Date(r.submittedAt).toLocaleString(language)}
+              {c.run}
             </a>
-            <strong>{r.status}</strong>
             <a
               className={buttons.secondaryAction}
               href={hrefFor({ page: 'jobs', taskId: r.taskId })}
             >
-              {c.task} {r.taskId}
+              {c.task}
             </a>
             {r.reportId && (
               <a
@@ -123,7 +126,7 @@ export function RunStatus({
               className={buttons.secondaryAction}
               href={hrefFor({ page: 'backtest', runId: run.runId })}
             >
-              {c.run} {run.runId}
+              {c.run}
             </a>
             <strong>{run.status}</strong>
             {busy && (progress == null ? c.running : progress + '%')}
@@ -132,7 +135,7 @@ export function RunStatus({
                 className={buttons.secondaryAction}
                 href={hrefFor({ page: 'backtest', reportId: run.reportId })}
               >
-                {c.report} {run.reportId}
+                {c.report}
               </a>
             )}
             {run.status === 'failed' &&
@@ -147,13 +150,15 @@ export function RunStatus({
             <CompletedReport key={run.reportId} id={run.reportId} language={language} />
           )}
           {run.error && <p role="alert">{run.error}</p>}
-          {(run.attempts?.length ? run.attempts : [run]).map((a) => (
+          {(run.attempts?.length ? run.attempts : [run]).map((a, index, attempts) => (
             <p key={a.taskId}>
               <a
                 className={buttons.secondaryAction}
                 href={hrefFor({ page: 'jobs', taskId: a.taskId })}
               >
-                {c.task} {a.taskId}
+                {attempts.length === 1
+                  ? c.task
+                  : `${c.task} · ${c.attempt.replace('{number}', String(index + 1))}`}
               </a>{' '}
               · {a.taskId === run.taskId ? run.status : a.status}
             </p>

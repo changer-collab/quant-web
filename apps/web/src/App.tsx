@@ -77,7 +77,7 @@ export default function App() {
       const strategyName = strategyNameById.get(strategyId) ?? strategyId;
       return {
         id: task.id,
-        name: strategyName || `${task.type} #${task.id}`,
+        name: strategyName || labels(language).task,
         kind: task.type,
         state: task.status,
         progress: task.progress,
@@ -91,7 +91,7 @@ export default function App() {
       allJobs: apiTasks.map(mapTask),
       activeJob: taskDetail.data ? mapTask(taskDetail.data) : undefined,
     };
-  }, [apiTasks, strategies, taskDetail.data]);
+  }, [apiTasks, strategies, taskDetail.data, language]);
 
   const pageTitle = reportDetail.data?.strategyName ?? activePage.title;
   return (
