@@ -27,7 +27,7 @@ it.each(['en', 'zh'] as const)(
         runInput: { initialCash: 2000000 },
       })
     );
-    expect(fetchReport).toHaveBeenCalledWith('report-1');
+    expect(fetchReport).toHaveBeenCalledWith('report-1', expect.any(AbortSignal));
     expect(window.location.search).toBe('?page=backtest&reportId=report-1');
   }
 );

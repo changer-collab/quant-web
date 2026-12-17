@@ -50,10 +50,26 @@ export interface ApiStrategyParam {
   }>;
 }
 
-export function fetchStrategies(): Promise<ApiStrategy[]> {
-  return apiGet<ApiStrategy[]>('/strategies');
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function fetchStrategy(name: string): Promise<ApiStrategy> {
-  return apiGet<ApiStrategy>(`/strategies/${name}`);
+function isStrategy(value: unknown): boolean {
+  return isRecord(value) && typeof value.name === 'string';
+}
+
+export function fetchStrategies(signal?: AbortSignal): Promise<ApiStrategy[]> {
+  return apiGet<ApiStrategy[]>('/strategies', {
+    validate: (value) => Array.isArray(value) && value.every(isStrategy),
+    label: 'strategies',
+    signal,
+  });
+}
+
+export function fetchStrategy(name: string, signal?: AbortSignal): Promise<ApiStrategy> {
+  return apiGet<ApiStrategy>(`/strategies/${name}`, {
+    validate: isStrategy,
+    label: 'strategy detail',
+    signal,
+  });
 }
