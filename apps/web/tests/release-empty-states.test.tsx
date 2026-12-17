@@ -18,7 +18,7 @@ function open(page: string, tasks: object[] = []) {
 
 it('shows no invented market coverage', async () => {
   open('data');
-  expect(await screen.findByText('No verifiable coverage')).toBeDefined();
+  expect(await screen.findByText('没有可验证覆盖')).toBeDefined();
   expect(screen.queryByText('99.1%')).toBeNull();
   expect(screen.queryByText('CSI 500')).toBeNull();
 });
@@ -29,13 +29,13 @@ it('shows reported progress and an indeterminate running state', async () => {
     { ...running, id: 'a' },
     { ...running, id: 'b', progress: 17 },
   ]);
-  expect(await screen.findByText('In progress')).toBeDefined();
+  expect(await screen.findByText('进行中')).toBeDefined();
   expect(screen.getByText('17%')).toBeDefined();
   expect(screen.queryByLabelText('50%')).toBeNull();
 });
 
 it('shows an empty report comparison without demo results', async () => {
   open('backtest');
-  expect(await screen.findByText('No comparable reports')).toBeDefined();
+  expect(await screen.findByText('暂无可比较报告')).toBeDefined();
   expect(screen.queryByText('Fee stress 8bp')).toBeNull();
 });
