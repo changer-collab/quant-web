@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="查看由 QuantForge 回测引擎生成的双均线样例报告。" />
+    <title>公开演示 · QuantForge</title>
+    <link rel="stylesheet" href="/demo/demo.css" />
+  </head>
+  <body>
+    <header class="site-header shell">
+      <a class="brand" href="/demo/">Quant<span>Forge</span></a>
+      <a class="workspace-link" href="/">登录工作台 <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <main class="shell">
+      <div class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">公开演示 · 只读</p>
+          <h1>策略回测报告</h1>
+          <p class="intro">
+            查看一次双均线策略的完整回测，从策略参数、净值变化到逐笔成交。报告由 QuantForge
+            引擎使用合成日线生成。
+          </p>
+          <a class="primary-link" href="/demo/report.html">
+            查看样例报告 <span aria-hidden="true">→</span>
+          </a>
+        </div>
+
+        <figure class="chart chart-teaser" aria-labelledby="teaser-title">
+          <figcaption class="chart-heading">
+            <div>
+              <p class="eyebrow" id="teaser-title">期末净值</p>
+              <p class="chart-value">¥1,179.51</p>
+            </div>
+            <span class="return negative">−1.71%</span>
+          </figcaption>
+          <div
+            class="chart-body"
+            role="img"
+            aria-label="样例净值从 1,200 元降到 1,175 元，最后回升到 1,179.51 元。基准为 1,200 元。"
+          >
+            <div class="chart-scales" aria-hidden="true">
+              <span>1,200</span>
+              <span>1,190</span>
+              <span>1,180</span>
+              <span>1,170</span>
+            </div>
+            <div class="chart-plot" aria-hidden="true">
+              <div class="chart-baseline"></div>
+              <div class="chart-area"></div>
+              <div class="chart-line"></div>
+            </div>
+            <div class="chart-dates" aria-hidden="true"><span>12-07</span><span>12-11</span></div>
+          </div>
+          <div class="legend">
+            <span class="legend-strategy">策略净值</span>
+            <span class="legend-benchmark">样例基准</span>
+          </div>
+        </figure>
+      </div>
+
+      <dl class="sample-meta">
+        <div>
+          <dt>策略</dt>
+          <dd>双均线 · 2 日 / 3 日</dd>
+        </div>
+        <div>
+          <dt>回放区间</dt>
+          <dd>
+            <time datetime="2026-12-07">2026-12-07</time> 至
+            <time datetime="2026-12-11">12-11</time>
+          </dd>
+        </div>
+        <div>
+          <dt>样例数据</dt>
+          <dd>合成日线 · 5 个回放日</dd>
+        </div>
+      </dl>
+    </main>
+  </body>
+</html>

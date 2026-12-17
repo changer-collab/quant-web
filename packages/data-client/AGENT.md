@@ -33,7 +33,7 @@
 ```text
 读取 SQLite 数据库文件中的标准化行情和合约数据
 提供 Python 友好的查询接口(Bar 列表、DataFrame 两种形式)
-为回测引擎、AI 引擎、因子工坊、obsidian-sync 提供 Python 侧数据访问能力
+为回测引擎、AI 引擎、因子工坊 提供 Python 侧数据访问能力
 ```
 
 ## 不负责
@@ -74,7 +74,6 @@ pandas               — DataFrame 形式的 K 线数据返回
 packages/strategy-runtime → data-client(CLI 命令运行时延迟导入)
 packages/ai-engine        → data-client
 packages/factor-lab       → data-client
-packages/obsidian-sync    → data-client(数据概览同步)
 ```
 
 依赖链:

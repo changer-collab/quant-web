@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useTasks } from '../src/hooks/useTasks';
+import { ApiError } from '../src/api/client';
 
 type MessageHandler = (event: { data: string }) => void;
 type ErrorHandler = () => void;
@@ -25,6 +26,13 @@ class MockEventSource {
   }
 }
 
+function emptyTasksResponse() {
+  return new Response(JSON.stringify([]), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
 describe('useTasks', () => {
   afterEach(() => {
     vi.clearAllMocks();
@@ -32,8 +40,43 @@ describe('useTasks', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps a structured list error and reloads only GET /api/tasks', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: 'down' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(emptyTasksResponse());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result } = renderHook(() => useTasks());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBeInstanceOf(ApiError);
+    expect(result.current.error?.kind).toBe('http');
+    expect(result.current.error?.status).toBe(503);
+    expect(result.current.tasks).toEqual([]);
+
+    await act(async () => {
+      await result.current.reload();
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBeNull();
+    expect(result.current.tasks).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.every(([input]) => input === '/api/tasks')).toBe(true);
+    expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(
+      true
+    );
+  });
+
   it('does not report an SSE error after a terminal result event', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() => Promise.resolve(emptyTasksResponse()))
+    );
     vi.stubGlobal('EventSource', MockEventSource);
 
     const events: unknown[] = [];
@@ -59,7 +102,10 @@ describe('useTasks', () => {
   });
 
   it('SSE result 事件顶层带 resultType=diagnostics 时正确透传', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() => Promise.resolve(emptyTasksResponse()))
+    );
     vi.stubGlobal('EventSource', MockEventSource);
 
     const events: unknown[] = [];
@@ -96,7 +142,10 @@ describe('useTasks', () => {
   });
 
   it('缺 resultType 的旧任务 SSE 事件不崩溃', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() => Promise.resolve(emptyTasksResponse()))
+    );
     vi.stubGlobal('EventSource', MockEventSource);
 
     const events: unknown[] = [];

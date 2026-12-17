@@ -1,10 +1,9 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import { useResearchWorkflow } from '../src/hooks/useResearchWorkflow';
 import { fetchTask } from '../src/api/tasks';
 import { ApiError } from '../src/api/client';
 import { fetchReports, fetchReport } from '../src/api/reports';
-import { getStrategies } from '../src/appData';
 
 vi.mock('../src/api/reports', () => ({
   fetchReports: vi.fn().mockResolvedValue([]),
@@ -12,17 +11,6 @@ vi.mock('../src/api/reports', () => ({
 }));
 
 vi.mock('../src/api/tasks', () => ({ fetchTask: vi.fn() }));
-
-const mockStrategy = {
-  id: 'strategy-traditional-core',
-  mode: 'traditional' as const,
-  name: 'Test Strategy',
-  type: 'Traditional',
-  return: '+10%',
-  drawdown: '-5%',
-  sharpe: '1.5',
-  status: 'Stable',
-};
 
 async function flushAsyncWork() {
   await act(async () => {
@@ -38,35 +26,46 @@ async function renderWorkflow(language: 'en' | 'zh' = 'en') {
   return view;
 }
 
-async function registerResult(
-  result: { current: ReturnType<typeof useResearchWorkflow> },
-  overrides: Partial<{
-    taskId: string;
-    strategy: ReturnType<typeof getStrategies>[number];
-    symbol: string;
-    initialCash: number;
-    startTs: number;
-    endTs: number;
-  }> = {}
-) {
-  await act(async () => {
-    result.current.registerBacktestResult({
-      taskId: overrides.taskId ?? 'task-1',
-      taskResult: { backtestResult: {} },
-      strategy: overrides.strategy ?? mockStrategy,
-      config: {
-        symbol: overrides.symbol ?? '600519',
-        timeframe: '1d',
-        initialCash: overrides.initialCash ?? 1_000_000,
-        startTs: overrides.startTs ?? new Date('2023-01-02T00:00:00').getTime(),
-        endTs: overrides.endTs ?? new Date('2024-12-30T00:00:00').getTime(),
-      },
-    });
+function reportFixture(id: string, strategyName = 'Dual MA') {
+  return {
+    id,
+    strategyName,
+    symbol: '600519',
+    timeframe: '1d',
+    taskId: 'original-task',
+    createdAt: 1,
+    totalReturn: 0,
+    annualizedReturn: 0,
+    sharpeRatio: 0,
+    maxDrawdown: 0,
+    winRate: 0,
+    totalTrades: 0,
+    reportData: {},
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
   });
+  return { promise, resolve, reject };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(fetchReports).mockReset();
+  vi.mocked(fetchReports).mockResolvedValue([]);
+  vi.mocked(fetchReport).mockReset();
+  vi.mocked(fetchReport).mockResolvedValue(
+    null as unknown as Awaited<ReturnType<typeof fetchReport>>
+  );
+  vi.mocked(fetchTask).mockReset();
+  vi.mocked(fetchTask).mockResolvedValue(
+    undefined as unknown as Awaited<ReturnType<typeof fetchTask>>
+  );
   window.history.replaceState(null, '', '/');
 });
 
@@ -79,37 +78,24 @@ describe('useResearchWorkflow', () => {
       payload: {},
       submittedAt: 1,
     });
-    vi.mocked(fetchReport).mockResolvedValueOnce({
-      id: 'report-1',
-      strategyName: 'Dual MA',
-      symbol: '600519',
-      timeframe: '1d',
-      taskId: 'original-task',
-      createdAt: 1,
-      totalReturn: 0,
-      annualizedReturn: 0,
-      sharpeRatio: 0,
-      maxDrawdown: 0,
-      winRate: 0,
-      totalTrades: 0,
-      reportData: {},
-    });
+    vi.mocked(fetchReport).mockResolvedValueOnce(reportFixture('report-1'));
     window.history.replaceState(null, '', '?page=backtest&reportId=report-1');
     const { result } = await renderWorkflow();
-    expect(fetchReport).toHaveBeenCalledWith('report-1');
-    expect(result.current.activeBacktestReport?.strategyName).toBe('Dual MA');
+    expect(fetchReport).toHaveBeenCalledWith('report-1', expect.any(AbortSignal));
+    expect(result.current.reportDetail.data?.strategyName).toBe('Dual MA');
     await act(async () => {
       window.history.replaceState(null, '', '?page=jobs&taskId=task-2');
       window.dispatchEvent(new window.PopStateEvent('popstate'));
     });
     expect(result.current.state.activePage).toBe('jobs');
-    expect(fetchTask).toHaveBeenCalledWith('task-2');
+    expect(fetchTask).toHaveBeenCalledWith('task-2', expect.any(AbortSignal));
     expect(result.current.taskDetail.data?.id).toBe('task-2');
   });
+
   it('loads only summaries on the report history page', async () => {
     window.history.replaceState(null, '', '?page=backtest');
     await renderWorkflow();
-    expect(fetchReports).toHaveBeenCalledWith({ limit: 50 });
+    expect(fetchReports).toHaveBeenCalledWith({ limit: 50 }, expect.any(AbortSignal));
     expect(fetchReport).not.toHaveBeenCalled();
   });
 
@@ -117,7 +103,140 @@ describe('useResearchWorkflow', () => {
     vi.mocked(fetchReport).mockRejectedValueOnce(new ApiError(404, 'Not found'));
     window.history.replaceState(null, '', '?page=backtest&reportId=unknown');
     const { result } = await renderWorkflow();
-    expect(result.current.reportDetail.error).toBe('missing');
+    expect(result.current.reportDetail.missing).toBe(true);
+    expect(result.current.reportDetail.error?.kind).toBe('not_found');
+    expect(result.current.reportDetail.error?.status).toBe(404);
+    expect(result.current.reportDetail.data).toBeNull();
+  });
+
+  it('retries a failed report detail with the same ID and only GET', async () => {
+    vi.mocked(fetchReport)
+      .mockRejectedValueOnce(new ApiError(503, 'down', { code: 'UNAVAILABLE' }))
+      .mockResolvedValueOnce(reportFixture('report-1'));
+    window.history.replaceState(null, '', '?page=backtest&reportId=report-1');
+    const { result } = await renderWorkflow();
+    expect(result.current.reportDetail.error).toBeInstanceOf(ApiError);
+    expect(result.current.reportDetail.error?.kind).toBe('http');
+    expect(result.current.reportDetail.error?.status).toBe(503);
+    expect(result.current.reportDetail.missing).toBe(false);
+    const listCalls = vi.mocked(fetchReports).mock.calls.length;
+    await act(async () => {
+      await result.current.reportDetail.reload();
+    });
+    await flushAsyncWork();
+    expect(vi.mocked(fetchReport).mock.calls.map((call) => call[0])).toEqual([
+      'report-1',
+      'report-1',
+    ]);
+    expect(result.current.reportDetail.data?.strategyName).toBe('Dual MA');
+    expect(result.current.reportDetail.error).toBeNull();
+    expect(vi.mocked(fetchReports).mock.calls.length).toBe(listCalls);
+  });
+
+  it('keeps classified auth and forbidden detail errors', async () => {
+    vi.mocked(fetchReport)
+      .mockRejectedValueOnce(new ApiError(401, 'unauthorized', { code: 'UNAUTHORIZED' }))
+      .mockRejectedValueOnce(new ApiError(403, 'forbidden', { code: 'FORBIDDEN' }));
+    window.history.replaceState(null, '', '?page=backtest&reportId=report-1');
+    const { result } = await renderWorkflow();
+    expect(result.current.reportDetail.error?.kind).toBe('auth');
+    expect(result.current.reportDetail.error?.status).toBe(401);
+    expect(result.current.reportDetail.missing).toBe(false);
+    await act(async () => {
+      await result.current.reportDetail.reload();
+    });
+    expect(result.current.reportDetail.error?.kind).toBe('forbidden');
+    expect(result.current.reportDetail.error?.status).toBe(403);
+    expect(result.current.reportDetail.missing).toBe(false);
+  });
+
+  it('retries a failed task detail with the same ID', async () => {
+    vi.mocked(fetchTask)
+      .mockRejectedValueOnce(new ApiError(0, 'network', undefined, 'network'))
+      .mockResolvedValueOnce({
+        id: 'task-1',
+        status: 'running',
+        type: 'backtest',
+        payload: {},
+        submittedAt: 1,
+      });
+    window.history.replaceState(null, '', '?page=jobs&taskId=task-1');
+    const { result } = await renderWorkflow();
+    expect(result.current.taskDetail.error?.kind).toBe('network');
+    expect(result.current.taskDetail.missing).toBe(false);
+    await act(async () => {
+      await result.current.taskDetail.reload();
+    });
+    expect(vi.mocked(fetchTask).mock.calls.map((call) => call[0])).toEqual(['task-1', 'task-1']);
+    expect(result.current.taskDetail.data?.id).toBe('task-1');
+    expect(result.current.taskDetail.error).toBeNull();
+  });
+
+  it('ignores a late detail response from a previous ID after switching', async () => {
+    const first = deferred<ReturnType<typeof reportFixture>>();
+    vi.mocked(fetchReport)
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValueOnce(reportFixture('report-2', 'Second'))
+      .mockResolvedValueOnce(reportFixture('report-1', 'Fresh'));
+    window.history.replaceState(null, '', '?page=backtest&reportId=report-1');
+    const { result } = await renderWorkflow();
+    expect(fetchReport).toHaveBeenCalledTimes(1);
+    act(() => {
+      result.current.navigate({ page: 'backtest', reportId: 'report-2' });
+    });
+    await waitFor(() => expect(result.current.reportDetail.data?.id).toBe('report-2'));
+    expect(result.current.reportDetail.data?.strategyName).toBe('Second');
+    await act(async () => {
+      first.resolve(reportFixture('report-1', 'Stale'));
+    });
+    await flushAsyncWork();
+    expect(result.current.reportDetail.data?.id).toBe('report-2');
+    expect(result.current.reportDetail.data?.strategyName).toBe('Second');
+    act(() => {
+      result.current.navigate({ page: 'backtest', reportId: 'report-1' });
+    });
+    await waitFor(() =>
+      expect(result.current.reportDetail.data?.strategyName).toBe('Fresh')
+    );
+    expect(vi.mocked(fetchReport).mock.calls.map((call) => call[0])).toEqual([
+      'report-1',
+      'report-2',
+      'report-1',
+    ]);
+  });
+
+  it('hides previous detail immediately while a new ID loads', async () => {
+    const next = deferred<ReturnType<typeof reportFixture>>();
+    vi.mocked(fetchReport)
+      .mockResolvedValueOnce(reportFixture('report-1'))
+      .mockImplementationOnce(() => next.promise);
+    window.history.replaceState(null, '', '?page=backtest&reportId=report-1');
+    const { result } = await renderWorkflow();
+    expect(result.current.reportDetail.data?.id).toBe('report-1');
+    act(() => {
+      result.current.navigate({ page: 'backtest', reportId: 'report-2' });
+    });
+    expect(result.current.reportDetail.data).toBeNull();
+    expect(result.current.reportDetail.loading).toBe(true);
+    await act(async () => {
+      next.resolve(reportFixture('report-2'));
+    });
+    await waitFor(() => expect(result.current.reportDetail.data?.id).toBe('report-2'));
+  });
+
+  it('retries the report list independently', async () => {
+    vi.mocked(fetchReports)
+      .mockRejectedValueOnce(new ApiError(503, 'down'))
+      .mockResolvedValueOnce([]);
+    window.history.replaceState(null, '', '?page=backtest');
+    const { result } = await renderWorkflow();
+    expect(result.current.reportList.error?.kind).toBe('http');
+    await act(async () => {
+      await result.current.reportList.reload();
+    });
+    expect(result.current.reportList.error).toBeNull();
+    expect(result.current.reportList.data).toEqual([]);
+    expect(fetchReports).toHaveBeenCalledTimes(2);
   });
 
   it('initializes with strategy library as active page', async () => {
@@ -149,82 +268,5 @@ describe('useResearchWorkflow', () => {
     };
     act(() => result.current.handleViewReport(fakeJob));
     expect(result.current.state.activePage).toBe('strategy');
-  });
-
-  it('registers a backtest result and exposes it as the active report', async () => {
-    const { result } = await renderWorkflow('en');
-
-    await registerResult(result, { taskId: 'task-123' });
-
-    expect(result.current.reportJobIds).toContain('task-123');
-    expect(result.current.backtestReports.length).toBe(1);
-    expect(result.current.activeReport).toBeDefined();
-    expect(result.current.activeReport?.jobId).toBe('task-123');
-    expect(result.current.activeBacktestReport).toBeDefined();
-    expect(result.current.activeBacktestReport?.taskId).toBe('task-123');
-  });
-
-  it('navigates to backtest page when viewing a registered report', async () => {
-    const { result } = await renderWorkflow('en');
-
-    await registerResult(result, { taskId: 'task-456' });
-
-    const jobWithReport = {
-      id: 'task-456',
-      name: 'Test Strategy',
-      kind: 'traditional',
-      state: 'Completed',
-      progress: 100,
-      strategyName: 'Test Strategy',
-    };
-    act(() => result.current.handleViewReport(jobWithReport));
-    expect(result.current.state.activePage).toBe('backtest');
-    expect(result.current.activeReport).toBeDefined();
-  });
-
-  it('keeps the most recent report active after multiple registrations', async () => {
-    const { result } = await renderWorkflow('en');
-
-    await registerResult(result, { taskId: 'task-a' });
-    const firstReportId = result.current.activeReport?.id;
-    expect(firstReportId).toBeDefined();
-
-    await registerResult(result, { taskId: 'task-b' });
-    expect(result.current.reportJobIds).toEqual(['task-b', 'task-a']);
-    expect(result.current.activeReport?.jobId).toBe('task-b');
-  });
-
-  it('preserves backtest config in the registered report (zh)', async () => {
-    const strategy = getStrategies('zh').find((item) => item.id === 'dual_ma');
-    const { result } = await renderWorkflow('zh');
-
-    await registerResult(result, {
-      taskId: 'task-zh',
-      strategy: strategy!,
-      symbol: '600519',
-      initialCash: 2_000_000,
-      startTs: new Date('2023-01-02T00:00:00').getTime(),
-      endTs: new Date('2024-12-30T00:00:00').getTime(),
-    });
-
-    expect(result.current.activeReport).toBeDefined();
-    expect(result.current.activeBacktestReport).toBeDefined();
-    expect(result.current.activeBacktestReport?.overview.timeRange).toEqual({
-      start: '2023-01-02',
-      end: '2024-12-30',
-    });
-    expect(result.current.activeBacktestReport?.dataParams.capital.initialCash).toBe(2_000_000);
-  });
-
-  it('switches active backtest report via handleSwitchBacktestReport', async () => {
-    const { result } = await renderWorkflow('en');
-
-    await registerResult(result, { taskId: 'task-first' });
-    const firstReportId = result.current.activeReport?.id;
-    await registerResult(result, { taskId: 'task-second' });
-    expect(result.current.activeReport?.jobId).toBe('task-second');
-
-    act(() => result.current.handleSwitchBacktestReport(`backtest-full-${firstReportId}`));
-    expect(result.current.activeReport?.id).toBe(firstReportId);
   });
 });

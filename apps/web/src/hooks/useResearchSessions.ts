@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   addManualInspiration,
   assignResearchEvent,
@@ -13,28 +13,121 @@ import {
   type ResearchSession,
   type ResearchSessionDetail,
 } from '../api/research';
+import { toError, type ApiStateError } from './useApi';
+
+interface ResourceState<T> {
+  data: T | null;
+  loading: boolean;
+  error: ApiStateError | null;
+  loaded: boolean;
+}
+
+function initialResource<T>(): ResourceState<T> {
+  return { data: null, loading: true, error: null, loaded: false };
+}
 
 export function useResearchSessions() {
-  const [sessions, setSessions] = useState<ResearchSession[]>([]);
-  const [unassignedEvents, setUnassignedEvents] = useState<ResearchEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [sessionState, setSessionState] =
+    useState<ResourceState<ResearchSession[]>>(initialResource);
+  const [eventState, setEventState] =
+    useState<ResourceState<ResearchEvent[]>>(initialResource);
+  const mountedRef = useRef(true);
+  const sessionSeqRef = useRef(0);
+  const eventSeqRef = useRef(0);
+  const sessionControllerRef = useRef<AbortController | null>(null);
+  const eventControllerRef = useRef<AbortController | null>(null);
 
-  const reload = useCallback(async (): Promise<void> => {
-    const [nextSessions, nextUnassigned] = await Promise.all([
-      fetchResearchSessions(),
-      fetchUnassignedResearchEvents(),
-    ]);
-    setSessions(nextSessions);
-    setUnassignedEvents(nextUnassigned);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      sessionSeqRef.current += 1;
+      eventSeqRef.current += 1;
+      sessionControllerRef.current?.abort();
+      eventControllerRef.current?.abort();
+      sessionControllerRef.current = null;
+      eventControllerRef.current = null;
+    };
+  }, []);
+
+  const invalidateSessionLoad = useCallback(() => {
+    sessionSeqRef.current += 1;
+    sessionControllerRef.current?.abort();
+    sessionControllerRef.current = null;
+  }, []);
+
+  const applySessionLocally = useCallback((session: ResearchSession) => {
+    if (!mountedRef.current) return;
+    setSessionState((prev) => {
+      const list = prev.data ?? [];
+      const exists = list.some((item) => item.id === session.id);
+      return {
+        ...prev,
+        data: exists
+          ? list.map((item) => (item.id === session.id ? session : item))
+          : [session, ...list],
+        error: null,
+      };
+    });
+  }, []);
+
+  const reloadSessions = useCallback(async (): Promise<void> => {
+    if (!mountedRef.current) return;
+    const sequence = ++sessionSeqRef.current;
+    sessionControllerRef.current?.abort();
+    const controller = new AbortController();
+    sessionControllerRef.current = controller;
+    setSessionState((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const data = await fetchResearchSessions(controller.signal);
+      if (sessionControllerRef.current === controller) sessionControllerRef.current = null;
+      if (!mountedRef.current || sequence !== sessionSeqRef.current) return;
+      setSessionState({ data, loading: false, error: null, loaded: true });
+    } catch (error) {
+      if (sessionControllerRef.current === controller) sessionControllerRef.current = null;
+      if (!mountedRef.current || sequence !== sessionSeqRef.current) return;
+      setSessionState((prev) => ({
+        ...prev,
+        loading: false,
+        error: toError(error),
+      }));
+    }
+  }, []);
+
+  const reloadEvents = useCallback(async (): Promise<void> => {
+    if (!mountedRef.current) return;
+    const sequence = ++eventSeqRef.current;
+    eventControllerRef.current?.abort();
+    const controller = new AbortController();
+    eventControllerRef.current = controller;
+    setEventState((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const data = await fetchUnassignedResearchEvents(controller.signal);
+      if (eventControllerRef.current === controller) eventControllerRef.current = null;
+      if (!mountedRef.current || sequence !== eventSeqRef.current) return;
+      setEventState({ data, loading: false, error: null, loaded: true });
+    } catch (error) {
+      if (eventControllerRef.current === controller) eventControllerRef.current = null;
+      if (!mountedRef.current || sequence !== eventSeqRef.current) return;
+      setEventState((prev) => ({
+        ...prev,
+        loading: false,
+        error: toError(error),
+      }));
+    }
   }, []);
 
   useEffect(() => {
-    void reload().finally(() => setLoading(false));
-  }, [reload]);
+    void reloadSessions();
+    void reloadEvents();
+  }, [reloadSessions, reloadEvents]);
 
-  const getDetail = useCallback(async (id: string): Promise<ResearchSessionDetail> => {
-    return fetchResearchSession(id);
-  }, []);
+  const getDetail = useCallback(
+    async (id: string, signal?: AbortSignal): Promise<ResearchSessionDetail> => {
+      return fetchResearchSession(id, signal);
+    },
+    []
+  );
 
   const save = useCallback(
     async (
@@ -42,19 +135,23 @@ export function useResearchSessions() {
       update: { title?: string; candidate?: ResearchCandidate }
     ): Promise<ResearchSession> => {
       const session = await updateResearchSession(id, update);
-      await reload();
+      invalidateSessionLoad();
+      applySessionLocally(session);
+      await reloadSessions();
       return session;
     },
-    [reload]
+    [applySessionLocally, invalidateSessionLoad, reloadSessions]
   );
 
   const finish = useCallback(
     async (id: string): Promise<ResearchSession> => {
       const session = await finishResearchSession(id);
-      await reload();
+      invalidateSessionLoad();
+      applySessionLocally(session);
+      await reloadSessions();
       return session;
     },
-    [reload]
+    [applySessionLocally, invalidateSessionLoad, reloadSessions]
   );
 
   const addIdea = useCallback(
@@ -64,33 +161,43 @@ export function useResearchSessions() {
       content: string;
     }): Promise<ResearchSession> => {
       const result = await addManualInspiration(input);
-      await reload();
+      invalidateSessionLoad();
+      applySessionLocally(result.session);
+      await Promise.all([reloadSessions(), reloadEvents()]);
       return result.session;
     },
-    [reload]
+    [applySessionLocally, invalidateSessionLoad, reloadEvents, reloadSessions]
   );
 
   const exclude = useCallback(
     async (sessionId: string, eventId: string): Promise<void> => {
       await excludeResearchEvent(sessionId, eventId);
-      await reload();
+      await Promise.all([reloadSessions(), reloadEvents()]);
     },
-    [reload]
+    [reloadEvents, reloadSessions]
   );
 
   const assign = useCallback(
     async (sessionId: string, eventId: string): Promise<void> => {
       await assignResearchEvent(sessionId, eventId);
-      await reload();
+      await Promise.all([reloadSessions(), reloadEvents()]);
     },
-    [reload]
+    [reloadEvents, reloadSessions]
   );
 
   return {
-    sessions,
-    unassignedEvents,
-    loading,
-    reload,
+    sessions: sessionState.data ?? [],
+    sessionsLoading: sessionState.loading,
+    sessionsError: sessionState.error,
+    sessionsLoaded: sessionState.loaded,
+    sessionsHasData: sessionState.data !== null,
+    reloadSessions,
+    unassignedEvents: eventState.data ?? [],
+    eventsLoading: eventState.loading,
+    eventsError: eventState.error,
+    eventsLoaded: eventState.loaded,
+    eventsHasData: eventState.data !== null,
+    reloadEvents,
     getDetail,
     save,
     finish,

@@ -49,7 +49,9 @@ function mapStrategy(api: ApiStrategy): StrategyRow {
 }
 
 export function useStrategies() {
-  const { data, loading, error, reload } = useApi<ApiStrategy[]>(fetchStrategies);
+  const { data, loading, error, reload } = useApi<ApiStrategy[]>((signal) =>
+    fetchStrategies(signal)
+  );
 
   const strategies = useMemo(() => (data ?? []).map(mapStrategy), [data]);
 

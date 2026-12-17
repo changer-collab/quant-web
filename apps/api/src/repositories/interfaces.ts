@@ -13,7 +13,7 @@ export interface IConfigRepo {
   get(strategy: string): Promise<ConfigSnapshot | null>;
 
   /** 保存策略配置（同时写入历史记录），接收完整 ConfigSnapshot */
-  save(snapshot: ConfigSnapshot): Promise<void>;
+  save(snapshot: ConfigSnapshot, currentHash?: string | null): Promise<boolean | void>;
 }
 
 export interface IConfigHistoryRepo {

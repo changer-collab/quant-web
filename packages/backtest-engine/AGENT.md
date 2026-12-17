@@ -82,7 +82,6 @@ AGENTS.md 白名单允许 `backtest-engine → factor-lab`，当前未实际依�
 ## 被依赖方向
 
 ```text
-packages/obsidian-sync → backtest-engine
 packages/strategy-runtime CLI（commands/backtest.py、commands/sync_backtest.py 延迟导入）
 apps/worker（通过 PythonBridge 间接调用，不直接 import）
 ```

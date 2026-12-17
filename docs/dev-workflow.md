@@ -31,8 +31,7 @@ pip install -e packages/strategy-runtime \
   -e packages/backtest-engine \
   -e packages/strategies \
   -e packages/factor-lab \
-  -e packages/ai-engine \
-  -e packages/obsidian-sync
+  -e packages/ai-engine
 ```
 
 ## 日常开发
@@ -73,7 +72,7 @@ pnpm --filter @quant/web build
 cd packages/strategies && python -m pytest -v
 
 # 全部 Python 包测试
-for pkg in strategy-runtime backtest-engine strategies data-client factor-lab ai-engine obsidian-sync; do
+for pkg in strategy-runtime backtest-engine strategies data-client factor-lab ai-engine; do
   echo "=== $pkg ==="
   (cd packages/$pkg && python -m pytest -v)
 done

@@ -1,7 +1,6 @@
 import { asc, desc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { ApiDb } from '../storage/connection.js';
-import { flushApiDb } from '../storage/connection.js';
 import { researchCollectorStates, researchEvents, researchSessions } from '../storage/schema.js';
 import type { ResearchCollectorState, ResearchEvent, ResearchSession } from './types.js';
 
@@ -98,7 +97,6 @@ export class SqliteResearchRepository implements ResearchRepository {
 
   async createSession(session: ResearchSession): Promise<void> {
     await this.db.insert(researchSessions).values(toSessionRow(session)).run();
-    flushApiDb();
   }
 
   async saveSession(session: ResearchSession): Promise<void> {
@@ -107,7 +105,6 @@ export class SqliteResearchRepository implements ResearchRepository {
       .set(toSessionRow(session))
       .where(eq(researchSessions.id, session.id))
       .run();
-    flushApiDb();
   }
 
   async getSession(id: string): Promise<ResearchSession | null> {
@@ -138,16 +135,21 @@ export class SqliteResearchRepository implements ResearchRepository {
   }
 
   async saveEvent(event: ResearchEvent): Promise<{ created: boolean; event: ResearchEvent }> {
-    const existing = await this.db
-      .select()
-      .from(researchEvents)
-      .where(eq(researchEvents.dedupeKey, event.dedupeKey))
-      .limit(1);
-    if (existing[0]) return { created: false, event: fromEventRow(existing[0]) };
-
-    await this.db.insert(researchEvents).values(toEventRow(event)).run();
-    flushApiDb();
-    return { created: true, event };
+    return this.db.transaction((tx) => {
+      const inserted = tx
+        .insert(researchEvents)
+        .values(toEventRow(event))
+        .onConflictDoNothing({ target: researchEvents.dedupeKey })
+        .run();
+      if (inserted.changes) return { created: true, event };
+      const existing = tx
+        .select()
+        .from(researchEvents)
+        .where(eq(researchEvents.dedupeKey, event.dedupeKey))
+        .get();
+      if (!existing) throw new Error('研究事件去重失败');
+      return { created: false, event: fromEventRow(existing) };
+    });
   }
 
   async findEventByDedupeKey(dedupeKey: string): Promise<ResearchEvent | null> {
@@ -174,7 +176,6 @@ export class SqliteResearchRepository implements ResearchRepository {
       .set({ sessionId: event.sessionId ?? null })
       .where(eq(researchEvents.id, event.id))
       .run();
-    flushApiDb();
   }
 
   async listEvents(sessionId?: string): Promise<ResearchEvent[]> {
@@ -211,7 +212,6 @@ export class SqliteResearchRepository implements ResearchRepository {
         set: { lastValue: state.lastValue, updatedAt: state.updatedAt },
       })
       .run();
-    flushApiDb();
   }
 }
 

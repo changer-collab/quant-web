@@ -132,25 +132,14 @@
 }
 
 .contentGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.45fr);
-  gap: var(--space-2xl);
   margin-top: var(--space-2xl);
-  align-items: start;
 }
 
-.primaryColumn,
-.secondaryColumn {
+.primaryColumn {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-xl);
   min-width: 0;
-}
-
-.secondaryColumn {
-  position: sticky;
-  top: calc(var(--topbar-height) + var(--space-2xl) * 2 + var(--space-xl));
-  max-height: calc(100vh - var(--topbar-height) - var(--space-2xl) * 2 - var(--space-xl) * 2);
-  overflow-y: auto;
 }
 
 .pageTransition {
@@ -169,8 +158,8 @@
     border-bottom: 1px solid var(--line);
   }
 
-  .contentGrid {
-    grid-template-columns: 1fr;
+  .sidebar::after {
+    display: none;
   }
 }
 
@@ -182,9 +171,5 @@
   .topbar {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .contentGrid {
-    grid-template-columns: 1fr;
   }
 }

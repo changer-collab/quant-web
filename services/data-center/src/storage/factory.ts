@@ -45,6 +45,7 @@ import {
   DataExporterImpl,
 } from '../provider/index.js';
 import type { RepositorySet, DataExporter } from '../repository/types.js';
+import { SqliteResearchDataRepository } from './sqlite/research-data-repo.js';
 import type {
   ReferenceDataProvider,
   MarketDataProvider,
@@ -132,6 +133,7 @@ export interface DataCenter {
 /** 创建 SQLite 版数据中心 */
 export function createSqliteRepositorySet(db: DrizzleDb): RepositorySet {
   return {
+    researchData: new SqliteResearchDataRepository(db.$client),
     bars: new SqliteBarRepository(db),
     ticks: new SqliteTickRepository(db),
     instruments: new SqliteInstrumentRepository(db),

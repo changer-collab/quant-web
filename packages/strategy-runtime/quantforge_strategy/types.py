@@ -18,6 +18,7 @@ class OrderStatus(str, Enum):
     Filled = "filled"
     Canceled = "canceled"
     Rejected = "rejected"
+    Expired = "expired"
 
 
 class StrategyState(str, Enum):

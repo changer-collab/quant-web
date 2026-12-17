@@ -62,3 +62,6 @@ export { SOURCE_PRIORITY, getSourcePriority, executeWithFallback } from './sourc
 // 启动入口
 export { createCollector } from './bootstrap.js';
 export type { CollectorBootstrapConfig, CollectorBootstrapResult } from './bootstrap.js';
+
+export { AiStockAdapter, AiStockSyncError } from './adapters/aistock.js';
+export { syncAiStock } from './aistock-sync.js';

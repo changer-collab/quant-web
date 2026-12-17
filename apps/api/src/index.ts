@@ -1,9 +1,10 @@
-import { buildApp } from './app.js';
+import { apiSettings, buildApp } from './app.js';
 import { createDataCenter } from '@quant/data-center/storage';
 import { SqliteTaskService } from './plugins/sqlite-task-service.js';
 import { initApiDb, closeApiDb } from './storage/connection.js';
+import { SqliteTaskRepository } from './storage/task-repo.js';
 import { ReportRepository } from './storage/report-repo.js';
-import { SqliteConfigHistoryRepo, SqliteConfigRepo } from './repositories/sqlite-config-repo.js';
+import { SqliteConfigRepo } from './repositories/sqlite-config-repo.js';
 import { SqliteDiagnosticRepo } from './repositories/sqlite-diag-repo.js';
 import { StrategyConfigService } from './services/config-service.js';
 import { DiagnosticService } from './services/diagnostic-service.js';
@@ -25,19 +26,23 @@ function findProjectRoot(): string {
 }
 
 const projectRoot = findProjectRoot();
-const dbPath = resolve(projectRoot, 'data', 'quant.db');
+const env = process.env;
+const { host, port } = apiSettings(env);
+const dbPath = env.QUANT_DB_PATH || resolve(projectRoot, 'data', 'quant.db');
 const dataCenter = await createDataCenter({ dbPath });
 
 // 初始化 API 层数据库
-const apiDb = await initApiDb();
+const apiDb = await initApiDb(
+  env.QUANT_API_DB_PATH || resolve(process.cwd(), 'data', 'api.db'),
+  dbPath
+);
 
 // 使用 SQLite 任务服务
-const taskService = new SqliteTaskService(dataCenter.repos.tasks);
+const taskService = new SqliteTaskService(new SqliteTaskRepository(apiDb));
 await taskService.init();
 
 // ─── 注册 Repository 与 Service（三层架构） ──────────────────────────
-const configHistoryRepo = new SqliteConfigHistoryRepo(apiDb);
-const configRepo = new SqliteConfigRepo(apiDb, configHistoryRepo);
+const configRepo = new SqliteConfigRepo(apiDb);
 const diagRepo = new SqliteDiagnosticRepo(apiDb);
 
 const configService = new StrategyConfigService(configRepo);
@@ -51,6 +56,7 @@ const resultProcessorRegistry = createResultProcessorRegistry({
 });
 
 const app = await buildApp({
+  workerToken: env.QUANT_WORKER_TOKEN,
   dataCenter,
   taskService,
   configService,
@@ -71,4 +77,4 @@ process.on('SIGTERM', async () => {
   process.exit(0);
 });
 
-await app.listen({ port: 3002, host: '0.0.0.0' });
+console.log('[api] listening', await app.listen({ port, host }));

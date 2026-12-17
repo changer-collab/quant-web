@@ -1,3 +1,4 @@
+import { resolveStrategyCapability } from '../../src/services/strategy-sync.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { spawn } from 'child_process';
 import {
@@ -251,4 +252,15 @@ it('preserves the Python strategy role and metadata', () => {
   });
 
   expect(meta).toMatchObject({ kind: 'selector', modes: ['traditional'], capability });
+});
+
+it('将格式错误的能力声明降级为不可用', () => {
+  const meta = camelToSnakeMeta({
+    name: 'dual_ma',
+    capability: { role: 'standalone', canBacktest: true, timeframes: ['1d'] },
+  });
+  expect(resolveStrategyCapability(meta)).toMatchObject({
+    canBacktest: false,
+    unavailableReason: 'CAPABILITY_UNAVAILABLE',
+  });
 });

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
@@ -13,12 +14,10 @@
     "@quant/data-center": "workspace:*",
     "better-sqlite3": "^12.11.1",
     "drizzle-orm": "^0.44.2",
-    "fastify": "^5.0.0",
-    "sql.js": "^1.14.1"
+    "fastify": "^5.0.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.11",
-    "@types/sql.js": "^1.4.11",
     "tsx": "^4.19.0",
     "typescript": "^5.9.3",
     "vitest": "^3.2.6"

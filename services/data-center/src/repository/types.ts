@@ -4,6 +4,7 @@
  * SQLite 和 PostgreSQL 实现同一套接口，切换只需改工厂函数。
  */
 import type { TimeFrame } from '../base/types.js';
+import type { ResearchDataRepository } from '../research-data.js';
 import type { ExtendedBar, ExtendedTick } from '../market/types.js';
 import type {
   TradingCalendar,
@@ -295,6 +296,7 @@ export interface ExternalRecordRepository {
 
 /** 所有 Repository 的集合 — 由工厂函数创建 */
 export interface RepositorySet {
+  researchData: ResearchDataRepository;
   bars: BarRepository;
   ticks: TickRepository;
   instruments: InstrumentRepository;

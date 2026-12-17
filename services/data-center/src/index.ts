@@ -105,6 +105,14 @@ export type {
 } from './storage/factory.js';
 export type { DrizzleDb, SqliteContext } from './storage/sqlite/connection.js';
 
+export type {
+  ResearchBatch,
+  ResearchDataRepository,
+  ResearchRange,
+  ResearchRangeQuery,
+  ResearchSession,
+} from './research-data.js';
+
 // errors — 错误类型
 export {
   DataCenterError,
@@ -114,3 +122,5 @@ export {
   QueryError,
   CloseError,
 } from './errors.js';
+
+export {ResearchSnapshotStore,type ResearchSnapshot} from './research-snapshot-store.js';

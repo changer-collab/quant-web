@@ -1,3 +1,4 @@
+import { strategySyncService } from '../services/strategy-sync.js';
 import type { FastifyInstance } from 'fastify';
 import { ResearchStateError } from '../research/service.js';
 import type { CreateResearchEventInput, ResearchCandidate } from '../research/types.js';
@@ -23,6 +24,9 @@ export async function researchRoutes(app: FastifyInstance): Promise<void> {
     if (!body.strategy?.trim() || !body.content?.trim()) {
       return reply.code(400).send({ error: 'strategy 和 content 必填' });
     }
+    const strategies = await strategySyncService.syncFromPython();
+    if (!strategies.some((s) => s.name === body.strategy))
+      return reply.code(422).send({ code: 'STRATEGY_NOT_FOUND' });
     const result = await app.researchService.addManualInspiration({
       strategy: body.strategy,
       title: body.title,

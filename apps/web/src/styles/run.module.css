@@ -1,0 +1,126 @@
+.panel {
+  min-width: 0;
+  padding: var(--space-2xl);
+  color: var(--text);
+  background: var(--gradient-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+.row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 12px 0;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 16px;
+  margin: 22px 0;
+}
+.fields label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.fields input,
+.fields select,
+.panel button {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  min-width: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+.panel button:enabled {
+  border-color: var(--green);
+  background: var(--panel-2);
+  color: var(--green);
+  cursor: pointer;
+}
+.panel button:disabled {
+  opacity: 0.55;
+}
+.panel pre {
+  min-width: 0;
+  overflow: auto;
+  max-height: 400px;
+}
+.panel figure {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.panel svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.chartLegend {
+  color: var(--cyan);
+}
+.chartBenchmark {
+  color: var(--amber);
+}
+.benchmarkLine {
+  stroke: var(--amber);
+}
+.equityLine {
+  stroke: var(--cyan);
+}
+.panel strong,
+.panel a {
+  overflow-wrap: anywhere;
+}
+.panel [role='alert'] {
+  color: var(--red);
+}
+.primaryLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.detailSection {
+  margin-top: 18px;
+}
+.detailSection h3 {
+  margin: 0 0 8px;
+}
+.detailEmpty {
+  margin: 0;
+  color: var(--muted);
+}
+.tableScroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.detailTable {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.detailTable th,
+.detailTable td {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.detailTable th {
+  color: var(--muted);
+  background: var(--bg);
+  font-weight: 600;
+}
+.detailTable tbody tr:hover {
+  background: var(--panel-2);
+}

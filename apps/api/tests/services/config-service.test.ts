@@ -153,6 +153,25 @@ describe('StrategyConfigService', () => {
     });
   });
 
+  it('版本升级后仍展示已保存的版本', async () => {
+    await service.save({ strategy: 'dual_ma', strategyVersion: '1.0', params: {} });
+    const result = await service.getOrDefault('dual_ma', '2.0');
+    expect(result.configSnapshot.strategyVersion).toBe('1.0');
+  });
+
+  it('没有可选模型时仍能读取 AI 默认配置', async () => {
+    const result = await service.getOrDefault('ai_predictor', '1.0', 'non_factor', {
+      name: 'ai_predictor',
+      version: '1.0',
+      description: '',
+      modes: [],
+      kind: 'timing',
+      backtestable: false,
+      params: [{ key: 'model', type: 'select', default: '', label: '模型', options: [] }],
+    });
+    expect(result.configSnapshot.params).toEqual({ model: '' });
+  });
+
   // ── save ────────────────────────────────────────────────────────
 
   describe('save', () => {
@@ -164,7 +183,7 @@ describe('StrategyConfigService', () => {
 
       expect(result.strategy).toBe('dual_ma');
       expect(result.params).toEqual({ period: 20 });
-      expect(result.hash).toBe('');
+      expect(result.hash).toMatch(/^[a-f0-9]{64}$/);
       expect(result.updatedAt).toBeGreaterThan(0);
     });
 
@@ -176,12 +195,12 @@ describe('StrategyConfigService', () => {
         category: 'non_factor',
       });
 
-      expect(result.hash).toBe('sha256:abc');
+      expect(result.hash).toMatch(/^[a-f0-9]{64}$/);
     });
 
     it('expectedHash 匹配 → 保存成功', async () => {
       // 首存
-      await service.save({
+      const initial = await service.save({
         strategy: 'dual_ma',
         params: { period: 20 },
         hash: 'hash_v1',
@@ -194,16 +213,16 @@ describe('StrategyConfigService', () => {
           params: { period: 20, offset: 5 },
           hash: 'hash_v2',
         },
-        'hash_v1'
+        initial.hash
       );
 
-      expect(result.hash).toBe('hash_v2');
+      expect(result.hash).not.toBe(initial.hash);
       expect(result.params).toEqual({ period: 20, offset: 5 });
     });
 
     it('expectedHash 与 DB 不一致 → 抛 ConfigHashConflictError', async () => {
       // 首存
-      await service.save({
+      const initial = await service.save({
         strategy: 'dual_ma',
         params: { period: 20 },
         hash: 'hash_v1',
@@ -227,7 +246,7 @@ describe('StrategyConfigService', () => {
       } catch (e) {
         const err = e as ConfigHashConflictError;
         expect(err.expectedHash).toBe('wrong_hash');
-        expect(err.currentHash).toBe('hash_v1');
+        expect(err.currentHash).toBe(initial.hash);
         expect(err.currentSnapshot.strategy).toBe('dual_ma');
         expect(err.currentSnapshot.params).toEqual({ period: 20 });
         expect(err.statusCode).toBe(409);
@@ -246,7 +265,7 @@ describe('StrategyConfigService', () => {
       );
 
       expect(result.strategy).toBe('new_strategy');
-      expect(result.hash).toBe('hash_new');
+      expect(result.hash).toMatch(/^[a-f0-9]{64}$/);
     });
 
     it('空 strategy 抛出错误', async () => {

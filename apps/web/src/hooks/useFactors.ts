@@ -21,7 +21,7 @@ function mapFactor(api: ApiFactor): FactorDisplayRow {
 }
 
 export function useFactors() {
-  const { data, loading, error, reload } = useApi<ApiFactor[]>(fetchFactors);
+  const { data, loading, error, reload } = useApi<ApiFactor[]>((signal) => fetchFactors(signal));
 
   const factors = useMemo(() => (data ?? []).map(mapFactor), [data]);
 

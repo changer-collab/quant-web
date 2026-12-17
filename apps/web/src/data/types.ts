@@ -471,10 +471,10 @@ export interface UiCopy {
   emptyStrategies: string;
   release: Record<
     | 'running'
-    | 'coverage'
     | 'noInstruments'
     | 'source'
     | 'symbol'
+    | 'benchmark'
     | 'start'
     | 'end'
     | 'query'
@@ -484,9 +484,57 @@ export interface UiCopy {
     | 'incomplete'
     | 'different'
     | 'runDisabled'
-    | 'totalReturn',
+    | 'totalReturn'
+    | 'validationRequired'
+    | 'invalidBenchmark'
+    | 'invalidDate'
+    | 'dateOrder'
+    | 'staleQuery'
+    | 'coveragePrompt'
+    | 'covered'
+    | 'incompleteCoverage'
+    | 'unavailable'
+    | 'queryFailed'
+    | 'queryInvalid'
+    | 'moreItems'
+    | 'retry'
+    | 'firstDate'
+    | 'lastDate'
+    | 'suspendedDays'
+    | 'missingDates'
+    | 'missingBenchmarkDates'
+    | 'unavailableDates'
+    | 'unknownYears'
+    | 'daysUnit'
+    | 'yearsUnit'
+    | 'syncStatus'
+    | 'syncSuccess'
+    | 'syncFailed'
+    | 'noSync'
+    | 'attemptedAt'
+    | 'lastCommittedDate'
+    | 'failedDate'
+    | 'errorCode',
     string
   >;
+  /** API 请求错误分类文案 */
+  apiErrors: {
+    auth: string;
+    forbidden: string;
+    not_found: string;
+    http: string;
+    network: string;
+    timeout: string;
+    aborted: string;
+    response: string;
+    invalidContentType: string;
+    invalidJson: string;
+    invalidStructure: string;
+    strategyMismatch: string;
+    retry: string;
+    refreshFailed: string;
+    unknown: string;
+  };
   navigation: {
     loading: string;
     loadError: string;
@@ -728,7 +776,11 @@ export interface ResearchCopy {
   empty: string;
   sessions: string;
   unassigned: string;
+  unassignedEmpty: string;
   timeline: string;
+  strategyCatalog: string;
+  strategyCatalogEmpty: string;
+  strategyCatalogUnavailable: string;
   addInspiration: string;
   strategy: string;
   inspiration: string;
@@ -747,6 +799,11 @@ export interface ResearchCopy {
   learnings: string;
   openQuestions: string;
   saveFailed: string;
+  saved: string;
+  finished: string;
+  ideaAdded: string;
+  excluded: string;
+  assigned: string;
 }
 
 // ─── 回测报告类型（10 大模块） ──────────────────────────────

@@ -22,7 +22,7 @@ import { WriteError, DataCenterError } from '../../errors.js';
 type SqliteDatabase = Database.Database;
 
 /** Drizzle ORM 数据库实例类型（含 Schema 映射） */
-export type DrizzleDb = BetterSQLite3Database<typeof schema>;
+export type DrizzleDb = BetterSQLite3Database<typeof schema> & { $client: SqliteDatabase };
 
 /** SQLite 连接上下文 — 包含 Drizzle 实例和底层 better-sqlite3 实例 */
 export interface SqliteContext {
@@ -227,6 +227,22 @@ CREATE TABLE IF NOT EXISTS order_records (
   action TEXT NOT NULL, order_type TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_orderrec_symbol ON order_records(symbol, timestamp);
+
+CREATE TABLE IF NOT EXISTS research_sync_status (
+source TEXT NOT NULL, exchange TEXT NOT NULL, payload TEXT NOT NULL,
+PRIMARY KEY(source,exchange)
+);
+CREATE TABLE IF NOT EXISTS research_sessions (
+  source TEXT NOT NULL, symbol TEXT NOT NULL, date TEXT NOT NULL,
+  exchange TEXT NOT NULL, payload TEXT NOT NULL,
+  PRIMARY KEY (source, symbol, date)
+);
+
+CREATE TABLE IF NOT EXISTS research_benchmark_bars (
+  source TEXT NOT NULL, benchmark TEXT NOT NULL, date TEXT NOT NULL,
+  close REAL NOT NULL,
+  PRIMARY KEY (source, benchmark, date)
+);
 
 CREATE TABLE IF NOT EXISTS watermarks (
   source TEXT NOT NULL, data_type TEXT NOT NULL, symbol TEXT NOT NULL,

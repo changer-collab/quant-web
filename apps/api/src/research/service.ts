@@ -43,7 +43,7 @@ export class ResearchService {
 
     let sessionId = input.sessionId;
     if (!sessionId) {
-      const strategy = input.payload.strategy;
+      const strategy = input.payload.strategyId ?? input.payload.strategy;
       if (typeof strategy === 'string' && strategy) {
         sessionId = (await this.getOrCreateCollectingSession(strategy)).id;
       }

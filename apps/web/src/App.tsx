@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useLanguage, usePageContent } from './hooks/useLanguage';
 import { useResearchWorkflow } from './hooks/useResearchWorkflow';
 import {
@@ -7,34 +7,43 @@ import {
   workspaceUnavailableReason,
 } from './hooks/useStrategies';
 import { useTasks } from './hooks/useTasks';
+import type { ApiStateError } from './hooks/useApi';
+import { describeApiError } from './api/error-copy';
 import { ErrorBoundary } from './components/error-boundary';
-import { ReportSummary } from './components/report-summary';
+import { PersistedReport } from './components/persisted-report';
 import { LanguageSettings } from './components/settings';
 import { ActivityFeed } from './components/activity-feed';
 import { StrategyPage } from './components/strategy-page';
-import { WorkspacePage } from './components/workspace-page';
+import { RunWorkspace, RunPage, RunHistory } from './components/run-workspace';
 import { ExperimentTable } from './components/experiment-table';
 import { BacktestHistory } from './components/backtest-history';
 import { DataCoveragePanel } from './components/data-coverage';
 import { JobList } from './components/jobs';
+import { labels } from './data/run-copy';
 import { ResearchPage } from './components/research-page';
 import { followLink, hrefFor, type ResearchLocation } from './navigation';
 import type { ApiTask } from './api/tasks';
 import type { ResearchJob, JobTemplate } from './appData';
+import buttons from './styles/buttons.module.css';
 import layout from './styles/layout.module.css';
 import nav from './styles/nav.module.css';
 import hero from './styles/hero.module.css';
 import './styles/tokens.css';
 
-const FullReport = lazy(() =>
-  import('./components/report').then((module) => ({ default: module.FullReport }))
-);
-
 export default function App() {
-  const { language, handleLanguageChange, navItems, ui, researchCopy, reportUiCopy } =
-    useLanguage();
-  const { strategies, loading: strategiesLoading, error: strategiesError } = useStrategies();
-  const { tasks: apiTasks, loading: tasksLoading, error: tasksError } = useTasks();
+  const { language, handleLanguageChange, navItems, ui, researchCopy } = useLanguage();
+  const {
+    strategies,
+    loading: strategiesLoading,
+    error: strategiesError,
+    reload: reloadStrategies,
+  } = useStrategies();
+  const {
+    tasks: apiTasks,
+    loading: tasksLoading,
+    error: tasksError,
+    reload: reloadTasks,
+  } = useTasks();
   const {
     state,
     location,
@@ -42,29 +51,42 @@ export default function App() {
     reportList,
     reportDetail,
     taskDetail,
-    activeReport,
-    activeBacktestReport,
-    reportOptions,
     reportJobIds,
-    registerBacktestResult,
     handleViewReport,
-    handleSwitchBacktestReport,
   } = useResearchWorkflow(language);
   const workspaceEntryStrategy =
     location.page === 'workspace'
       ? strategies.find((strategy) => strategy.id === location.strategyId)
       : undefined;
   const link = (target: ResearchLocation, label: string) => (
-    <a href={hrefFor(target)} onClick={(event) => followLink(event, () => navigate(target))}>
+    <a
+      className={buttons.secondaryAction}
+      href={hrefFor(target)}
+      onClick={(event) => followLink(event, () => navigate(target))}
+    >
       {label}
     </a>
   );
-  const detailMessage = (detail: { loading: boolean; error?: 'missing' | 'error' }) =>
-    detail.loading
-      ? ui.navigation.loading
-      : detail.error === 'missing'
-        ? ui.navigation.notFound
-        : ui.navigation.loadError;
+  const detailFallback = (detail: {
+    loading: boolean;
+    missing: boolean;
+    error: ApiStateError | null;
+    reload: () => Promise<void>;
+  }) => {
+    if (detail.loading) return <p role="status">{ui.navigation.loading}</p>;
+    if (detail.missing) return <p role="alert">{ui.navigation.notFound}</p>;
+    if (detail.error) {
+      return (
+        <div role="alert">
+          <p>{describeApiError(detail.error, ui)}</p>
+          <button type="button" onClick={() => void detail.reload()}>
+            {ui.apiErrors.retry}
+          </button>
+        </div>
+      );
+    }
+    return null;
+  };
   const { activePage } = usePageContent(state.activePage, language);
 
   // 将 API 任务映射为 ResearchJob 并与本地任务合并
@@ -76,7 +98,7 @@ export default function App() {
       const strategyName = strategyNameById.get(strategyId) ?? strategyId;
       return {
         id: task.id,
-        name: strategyName || `${task.type} #${task.id}`,
+        name: strategyName || labels(language).task,
         kind: task.type,
         state: task.status,
         progress: task.progress,
@@ -90,12 +112,9 @@ export default function App() {
       allJobs: apiTasks.map(mapTask),
       activeJob: taskDetail.data ? mapTask(taskDetail.data) : undefined,
     };
-  }, [apiTasks, strategies, taskDetail.data]);
+  }, [apiTasks, strategies, taskDetail.data, language]);
 
-  const isGeneratedReportPage = state.activePage === 'backtest' && Boolean(activeReport);
-  const pageTitle = isGeneratedReportPage && activeReport ? activeReport.title : activePage.title;
-  const pageStatus = activeReport?.status;
-
+  const pageTitle = reportDetail.data?.strategyName ?? activePage.title;
   return (
     <ErrorBoundary>
       <div id="app" className={`${layout.shell} ${layout.pageTransition}`} key={state.activePage}>
@@ -110,11 +129,20 @@ export default function App() {
           <nav aria-label={ui.navAriaLabel} className={nav.navList}>
             {navItems
               .filter((item) => item.id === 'dashboard' || item.id === 'settings')
-              .map((item) => (
-                <div key={item.id}>
-                  {link({ page: item.id as 'dashboard' | 'settings' }, item.label)}
-                </div>
-              ))}
+              .map((item) => {
+                const target = { page: item.id as 'dashboard' | 'settings' };
+                return (
+                  <a
+                    className={`${nav.navItem} ${item.id === state.activePage ? nav.navItemActive : ''}`}
+                    aria-current={item.id === state.activePage ? 'page' : undefined}
+                    key={item.id}
+                    href={hrefFor(target)}
+                    onClick={(event) => followLink(event, () => navigate(target))}
+                  >
+                    <span className={nav.navLabel}>{item.label}</span>
+                  </a>
+                );
+              })}
           </nav>
         </aside>
         <main className={layout.mainShell}>
@@ -145,7 +173,6 @@ export default function App() {
                   );
                 })}
             </nav>
-            {pageStatus && <div className={layout.topbarStatus}>{pageStatus}</div>}
           </header>
           <section className={hero.hero}>
             <div>
@@ -159,21 +186,8 @@ export default function App() {
           )}
           <section className={layout.contentGrid}>
             <div className={layout.primaryColumn}>
-              {isGeneratedReportPage && activeReport ? (
-                activeBacktestReport ? (
-                  <Suspense fallback={<ReportSummary report={activeReport} ui={ui} />}>
-                    <FullReport
-                      report={activeBacktestReport}
-                      ui={reportUiCopy}
-                      allReports={reportOptions}
-                      onSwitchReport={handleSwitchBacktestReport}
-                    />
-                  </Suspense>
-                ) : (
-                  <>
-                    <ReportSummary report={activeReport} ui={ui} />
-                  </>
-                )
+              {reportDetail.data ? (
+                <PersistedReport report={reportDetail.data} language={language} />
               ) : (
                 <>
                   {location.page === 'workspace' && (
@@ -181,27 +195,26 @@ export default function App() {
                       {link({ page: 'strategy' }, ui.navigation.chooseStrategy)}
                       {location.strategyId &&
                         (strategiesLoading ? (
-                          <p>{ui.navigation.loading}</p>
+                          <p role="status">{ui.navigation.loading}</p>
                         ) : strategiesError ? (
-                          <p>{ui.navigation.loadError}</p>
+                          <div role="alert">
+                            <p>{describeApiError(strategiesError, ui)}</p>
+                            <button type="button" onClick={() => void reloadStrategies()}>
+                              {ui.apiErrors.retry}
+                            </button>
+                          </div>
                         ) : !workspaceEntryStrategy ? (
                           <p>{ui.navigation.notFound}</p>
                         ) : !canEnterWorkspace(workspaceEntryStrategy) ? (
                           <p>{workspaceUnavailableReason(workspaceEntryStrategy, ui)}</p>
                         ) : (
-                          <WorkspacePage
+                          <RunWorkspace
                             key={workspaceEntryStrategy.id}
                             strategy={workspaceEntryStrategy}
-                            allowTaskSubmission={false}
-                            onBack={() => navigate({ page: 'strategy' })}
                             language={language}
                             ui={ui}
-                            onBacktestComplete={(result) =>
-                              registerBacktestResult({
-                                ...result,
-                                strategy: workspaceEntryStrategy,
-                              })
-                            }
+                            navigate={navigate}
+                            runId={location.runId}
                           />
                         ))}
                     </>
@@ -209,9 +222,14 @@ export default function App() {
                   {location.page === 'dashboard' && <ActivityFeed jobs={allJobs} ui={ui} />}
                   {location.page === 'strategy' &&
                     (strategiesLoading ? (
-                      <p>{ui.navigation.loading}</p>
+                      <p role="status">{ui.navigation.loading}</p>
                     ) : strategiesError ? (
-                      <p>{ui.navigation.loadError}</p>
+                      <div role="alert">
+                        <p>{describeApiError(strategiesError, ui)}</p>
+                        <button type="button" onClick={() => void reloadStrategies()}>
+                          {ui.apiErrors.retry}
+                        </button>
+                      </div>
                     ) : (
                       <StrategyPage
                         strategies={strategies}
@@ -224,53 +242,140 @@ export default function App() {
                     ))}
                   {location.page === 'backtest' &&
                     (location.reportId ? (
-                      <p>{detailMessage(reportDetail)}</p>
+                      detailFallback(reportDetail)
                     ) : location.runId ? (
-                      <p>{ui.navigation.runUnavailable}</p>
-                    ) : reportList.loading ? (
-                      <p>{ui.navigation.loading}</p>
-                    ) : reportList.error ? (
-                      <p>{ui.navigation.loadError}</p>
+                      <RunPage language={language} navigate={navigate} runId={location.runId} />
                     ) : (
                       <>
-                        <BacktestHistory
-                          reports={reportList.data ?? []}
-                          navigate={navigate}
-                          ui={ui}
-                          language={language}
-                        />
-                        <ExperimentTable reports={reportList.data ?? []} ui={ui} />
+                        <RunHistory language={language} />
+                        {reportList.loading && !reportList.loaded ? (
+                          <p role="status">{ui.navigation.loading}</p>
+                        ) : reportList.error && !reportList.loaded ? (
+                          <div role="alert">
+                            <p>{describeApiError(reportList.error, ui)}</p>
+                            <button
+                              type="button"
+                              onClick={() => void reportList.reload()}
+                            >
+                              {ui.apiErrors.retry}
+                            </button>
+                          </div>
+                        ) : reportList.loaded ? (
+                          <>
+                            {reportList.loading ? (
+                              <p role="status">{ui.navigation.loading}</p>
+                            ) : null}
+                            {reportList.error ? (
+                              <div role="alert">
+                                <p>
+                                  {ui.apiErrors.refreshFailed}{' '}
+                                  {describeApiError(reportList.error, ui)}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => void reportList.reload()}
+                                >
+                                  {ui.apiErrors.retry}
+                                </button>
+                              </div>
+                            ) : null}
+                            <BacktestHistory
+                              reports={reportList.data ?? []}
+                              navigate={navigate}
+                              ui={ui}
+                              language={language}
+                            />
+                            <ExperimentTable reports={reportList.data ?? []} ui={ui} />
+                          </>
+                        ) : (
+                          <p role="status">{ui.navigation.loading}</p>
+                        )}
                       </>
                     ))}
                   {location.page === 'data' && <DataCoveragePanel ui={ui} />}
                   {location.page === 'jobs' &&
                     (location.taskId ? (
-                      activeJob ? (
-                        <JobList
-                          jobs={[activeJob]}
-                          onViewReport={handleViewReport}
-                          reportJobIds={reportJobIds}
-                          ui={ui}
-                        />
+                      taskDetail.data && activeJob ? (
+                        <>
+                          {taskDetail.error ? (
+                            <div role="alert">
+                              <p>
+                                {ui.apiErrors.refreshFailed}{' '}
+                                {describeApiError(taskDetail.error, ui)}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => void taskDetail.reload()}
+                              >
+                                {ui.apiErrors.retry}
+                              </button>
+                            </div>
+                          ) : null}
+                          {taskDetail.data.runId && (
+                            <RunPage
+                              language={language}
+                              navigate={navigate}
+                              runId={taskDetail.data.runId}
+                              taskId={location.taskId}
+                            />
+                          )}
+                          <JobList
+                            jobs={[activeJob]}
+                            onViewReport={handleViewReport}
+                            reportJobIds={reportJobIds}
+                            ui={ui}
+                          />
+                        </>
                       ) : (
-                        <p>{detailMessage(taskDetail)}</p>
+                        detailFallback(taskDetail)
                       )
-                    ) : tasksLoading ? (
-                      <p>{ui.navigation.loading}</p>
-                    ) : tasksError ? (
-                      <p>{ui.navigation.loadError}</p>
-                    ) : allJobs.length === 0 ? (
-                      <p>{ui.navigation.emptyTasks}</p>
+                    ) : tasksLoading && !tasksError && apiTasks.length === 0 ? (
+                      <p role="status">{ui.navigation.loading}</p>
+                    ) : tasksError && apiTasks.length === 0 ? (
+                      <div role="alert">
+                        <p>{describeApiError(tasksError, ui)}</p>
+                        <button type="button" onClick={() => void reloadTasks()}>
+                          {ui.apiErrors.retry}
+                        </button>
+                      </div>
                     ) : (
-                      <JobList
-                        jobs={allJobs}
-                        taskLink={(job) => link({ page: 'jobs', taskId: job.id }, job.name)}
-                        onViewReport={handleViewReport}
-                        reportJobIds={reportJobIds}
-                        ui={ui}
-                      />
+                      <>
+                        {tasksError ? (
+                          <div role="alert">
+                            <p>
+                              {ui.apiErrors.refreshFailed} {describeApiError(tasksError, ui)}
+                            </p>
+                            <button type="button" onClick={() => void reloadTasks()}>
+                              {ui.apiErrors.retry}
+                            </button>
+                          </div>
+                        ) : null}
+                        {allJobs.length === 0 ? (
+                          <p>{ui.navigation.emptyTasks}</p>
+                        ) : (
+                          <JobList
+                            jobs={allJobs}
+                            taskLink={(job) => link({ page: 'jobs', taskId: job.id }, job.name)}
+                            onViewReport={handleViewReport}
+                            reportJobIds={reportJobIds}
+                            ui={ui}
+                          />
+                        )}
+                      </>
                     ))}
-                  {location.page === 'research' && <ResearchPage copy={researchCopy} />}
+                  {location.page === 'research' && (
+                    <ResearchPage
+                      key={location.strategyId}
+                      copy={researchCopy}
+                      language={language}
+                      strategies={strategies}
+                      strategyId={location.strategyId}
+                      onFilter={(strategyId) => navigate({ page: 'research', strategyId })}
+                      strategiesLoading={strategiesLoading}
+                      strategiesError={strategiesError}
+                      reloadStrategies={reloadStrategies}
+                    />
+                  )}
                 </>
               )}
             </div>

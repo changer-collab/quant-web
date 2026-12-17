@@ -283,6 +283,7 @@ export interface BacktestReportFull {
 }
 
 export interface BacktestReportSummary {
+  runId?: string;
   id: string;
   taskId: string;
   strategyName: string;
@@ -291,12 +292,12 @@ export interface BacktestReportSummary {
   startTime?: number;
   endTime?: number;
   createdAt: number;
-  totalReturn: number;
-  annualizedReturn: number;
-  sharpeRatio: number;
-  maxDrawdown: number;
-  winRate: number;
-  totalTrades: number;
+  totalReturn: number | null;
+  annualizedReturn: number | null;
+  sharpeRatio: number | null;
+  maxDrawdown: number | null;
+  winRate: number | null;
+  totalTrades: number | null;
 }
 
 export interface BacktestReport extends BacktestReportSummary {
@@ -530,3 +531,27 @@ export interface DiagnosticResultWire {
   expiresAt: number;
   engineVersion: string;
 }
+
+export type RunInput = {
+  strategyId: string;
+  strategyVersion: string;
+  configHash: string;
+  params: Record<string, string | number | boolean>;
+  symbol: string;
+  exchange: 'SSE' | 'SZSE' | 'BSE';
+  timeframe: '1d';
+  startDate: string;
+  endDate: string;
+  warmupStartDate: string;
+  initialCash: number;
+  commissionRate: number;
+  minCommission: number;
+  stampTaxRate: number;
+  slippageRate: number;
+  participationRate: number;
+  executionRulesVersion: 'cn-equity-daily-v1';
+  benchmark: string;
+  dataSource: 'aistock';
+  adjustment: 'raw';
+  snapshotId: string;
+};

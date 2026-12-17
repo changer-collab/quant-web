@@ -7,6 +7,6 @@ export interface ApiModelInfo {
   metrics: Record<string, unknown>;
 }
 
-export function fetchModels(): Promise<ApiModelInfo[]> {
-  return apiGet<ApiModelInfo[]>('/models');
+export function fetchModels(signal?: AbortSignal): Promise<ApiModelInfo[]> {
+  return apiGet<ApiModelInfo[]>('/models', { signal });
 }

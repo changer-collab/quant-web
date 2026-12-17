@@ -93,6 +93,14 @@
   outline-offset: 2px;
 }
 
+a.secondaryAction {
+  max-width: 100%;
+  min-width: 0;
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
 .workspaceRunButton {
   min-height: var(--action-height);
   padding: 0 16px;

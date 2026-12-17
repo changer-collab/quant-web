@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 /**
  * Config Routes — 策略配置 CRUD 端点测试
  *
@@ -13,11 +14,17 @@
  * - PUT 策略不存在 → 404
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { initApiDb, closeApiDb } from '../../src/storage/connection.js';
+import {
+  SqliteConfigRepo,
+  SqliteConfigHistoryRepo,
+} from '../../src/repositories/sqlite-config-repo.js';
 import { buildApp } from '../../src/app.js';
 import { InMemoryTaskService } from '../../src/plugins/task-service.js';
 import {
   StrategyConfigService,
   ConfigHashConflictError,
+  ConfigValidationError,
 } from '../../src/services/config-service.js';
 import { strategySyncService } from '../../src/services/strategy-sync.js';
 import type { DataCenter } from '@quant/data-center';
@@ -250,7 +257,7 @@ describe('Config Routes', () => {
       });
 
       await app.inject({ method: 'GET', url: '/api/strategies/dual_ma/config' });
-      expect(spy).toHaveBeenCalledWith('dual_ma', '0.1.0', 'non_factor');
+      expect(spy).toHaveBeenCalledWith('dual_ma', '0.1.0', 'non_factor', MOCK_STRATEGY_META);
 
       await app.close();
     });
@@ -365,7 +372,7 @@ describe('Config Routes', () => {
     it('无效 category → 422', async () => {
       vi.spyOn(strategySyncService, 'syncFromPython').mockResolvedValue([MOCK_STRATEGY_META]);
       vi.spyOn(configService, 'save').mockRejectedValue(
-        new Error(
+        new ConfigValidationError(
           'Invalid category: "trash_cat". Must be one of: factor_based, non_factor, transitional'
         )
       );
@@ -457,5 +464,87 @@ describe('Config Routes', () => {
 
       await app.close();
     });
+  });
+});
+
+describe('配置保存与并发', () => {
+  it('使用目录参数校验并按当前哈希更新 SQLite', async () => {
+    const db = await initApiDb(':memory:');
+    const history = new SqliteConfigHistoryRepo(db);
+    const repo = new SqliteConfigRepo(db);
+    vi.spyOn(strategySyncService, 'syncFromPython').mockResolvedValue([
+      {
+        ...MOCK_STRATEGY_META,
+        params: [
+          { key: 'short_period', label: '短周期', type: 'number', default: 5, min: 2, max: 50 },
+          { key: 'long_period', label: '长周期', type: 'number', default: 20, min: 3, max: 200 },
+        ],
+      },
+    ]);
+    const app = await buildApp({
+      dataCenter: createMockDataCenter(),
+      taskService: new InMemoryTaskService(),
+      configService: new StrategyConfigService(repo),
+      diagnosticService: null as never,
+    });
+    const put = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'PUT', url: '/api/strategies/dual_ma/config', payload });
+    try {
+      await repo.save({ strategy: 'dual_ma', params: {}, hash: '' });
+      expect((await put({ params: { short_period: 2 } })).statusCode).toBe(409);
+      expect(
+        (await put({ params: { short_period: 3, long_period: 3 }, expectedHash: '' })).statusCode
+      ).toBe(422);
+      const saved = await put({
+        params: { short_period: 2, long_period: 3 },
+        expectedHash: '',
+        hash: 'ignored',
+      });
+      expect(saved.statusCode).toBe(201);
+      const hash = saved.json().configSnapshot.hash;
+      expect(hash).toMatch(/^[a-f0-9]{64}$/);
+      expect(
+        (await put({ params: { long_period: 3, short_period: 2 }, expectedHash: hash })).json()
+          .configSnapshot.hash
+      ).toBe(hash);
+      expect((await put({ params: {}, expectedHash: '' })).json().currentHash).toBe(hash);
+      const competing = await Promise.all([
+        put({ params: { short_period: 2, long_period: 4 }, expectedHash: hash }),
+        put({ params: { short_period: 2 }, expectedHash: hash }),
+      ]);
+      expect(competing.map((response) => response.statusCode).sort()).toEqual([201, 409]);
+      const winner = competing.find((response) => response.statusCode === 201)!;
+      const conflict = competing.find((response) => response.statusCode === 409)!;
+      expect(conflict.json().currentHash).toBe(winner.json().configSnapshot.hash);
+      expect(await history.list('dual_ma')).toHaveLength(3);
+      const winningSnapshot = winner.json().configSnapshot;
+      const unchanged = await Promise.all([
+        put({ params: winningSnapshot.params, expectedHash: winningSnapshot.hash }),
+        put({ params: winningSnapshot.params, expectedHash: winningSnapshot.hash }),
+      ]);
+      expect(unchanged.map((response) => response.statusCode)).toEqual([200, 200]);
+      expect(await history.list('dual_ma')).toHaveLength(3);
+      const firstLegacy = await put({ config: { short_period: 3 }, hash: 'client' });
+      const secondLegacy = await put({ config: { short_period: 4 }, hash: 'client' });
+      expect(firstLegacy.statusCode).toBe(201);
+      expect(secondLegacy.statusCode).toBe(201);
+      expect(secondLegacy.json().configSnapshot.hash).toMatch(/^[a-f0-9]{64}$/);
+      expect(await repo.get('dual_ma')).toMatchObject({ strategyVersion: '0.1.0' });
+
+      db.run(
+        sql.raw(
+          "CREATE TRIGGER fail_history BEFORE INSERT ON config_history BEGIN SELECT RAISE(ABORT, 'history failure'); END"
+        )
+      );
+      const failing = await put({ config: { short_period: 5 } });
+      expect(failing.statusCode).toBe(500);
+      expect(await repo.get('dual_ma')).toMatchObject({
+        hash: secondLegacy.json().configSnapshot.hash,
+      });
+    } finally {
+      await app.close();
+      closeApiDb(false);
+      vi.restoreAllMocks();
+    }
   });
 });
