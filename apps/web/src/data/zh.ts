@@ -201,6 +201,8 @@ export const zhContent: LanguageContent = {
     saved: '候选已保存。',
     finished: '本轮研究已结束。',
     ideaAdded: '灵感已添加。',
+    excluded: '事件已排除。',
+    assigned: '事件已归入当前研究。',
   },
   strategies: [
     {

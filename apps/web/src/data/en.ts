@@ -256,6 +256,8 @@ export const enContent: LanguageContent = {
     saved: 'Candidate saved.',
     finished: 'This round is finished.',
     ideaAdded: 'Idea added.',
+    excluded: 'Event excluded.',
+    assigned: 'Event assigned to this session.',
   },
   strategies: [
     {

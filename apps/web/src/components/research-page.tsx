@@ -82,6 +82,8 @@ export function ResearchPage({
   const writeSeq = useRef(0);
   const editRevision = useRef(0);
   const pendingRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+  const detailControllerRef = useRef<AbortController | null>(null);
   const c = labels(language);
   const ui = getUiCopy(language);
   const catalogBlocked = Boolean(strategiesLoading || strategiesError);
@@ -108,6 +110,17 @@ export function ResearchPage({
     }
   }, [strategies, strategy, strategyId]);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      detailRequest.current += 1;
+      writeSeq.current += 1;
+      detailControllerRef.current?.abort();
+      detailControllerRef.current = null;
+    };
+  }, []);
+
   function beginAction(action: string): boolean {
     if (pendingRef.current) return false;
     pendingRef.current = action;
@@ -118,7 +131,7 @@ export function ResearchPage({
   function endAction(action: string): void {
     if (pendingRef.current === action) {
       pendingRef.current = null;
-      setPendingAction(null);
+      if (mountedRef.current) setPendingAction(null);
     }
   }
 
@@ -126,18 +139,35 @@ export function ResearchPage({
     const request = ++detailRequest.current;
     writeSeq.current += 1;
     editRevision.current += 1;
+    detailControllerRef.current?.abort();
+    const controller = new AbortController();
+    detailControllerRef.current = controller;
     setSelected(null);
     setActiveDetail({ id, status: 'loading' });
     setError('');
     if (clearNotice) setNotice('');
     try {
-      const detail = await getDetail(id);
-      if (request !== detailRequest.current) return;
+      const detail = await getDetail(id, controller.signal);
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        request !== detailRequest.current
+      ) {
+        return;
+      }
       setSelected(detail);
       setActiveDetail({ id, status: 'ready' });
     } catch (detailError) {
-      if (request === detailRequest.current) {
+      if (
+        mountedRef.current &&
+        !controller.signal.aborted &&
+        request === detailRequest.current
+      ) {
         setActiveDetail({ id, status: 'failed', error: detailError });
+      }
+    } finally {
+      if (detailControllerRef.current === controller) {
+        detailControllerRef.current = null;
       }
     }
   }
@@ -159,7 +189,62 @@ export function ResearchPage({
     selected?.session.status === 'collecting' || selected?.session.status === 'pending_review';
 
   function isCurrentWrite(request: number, seq: number): boolean {
-    return request === detailRequest.current && seq === writeSeq.current;
+    return (
+      mountedRef.current &&
+      request === detailRequest.current &&
+      seq === writeSeq.current
+    );
+  }
+
+  function updateSelectedEvents(
+    sessionId: string,
+    update: (events: ResearchEvent[]) => ResearchEvent[]
+  ): void {
+    setSelected((current) =>
+      current && current.session.id === sessionId
+        ? { ...current, events: update(current.events) }
+        : current
+    );
+  }
+
+  async function refreshSelectedDetail(
+    sessionId: string,
+    request: number,
+    seq: number,
+    mergeEvents: (events: ResearchEvent[]) => ResearchEvent[]
+  ): Promise<void> {
+    detailControllerRef.current?.abort();
+    const controller = new AbortController();
+    detailControllerRef.current = controller;
+    try {
+      const detail = await getDetail(sessionId, controller.signal);
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        request !== detailRequest.current ||
+        seq !== writeSeq.current
+      ) {
+        return;
+      }
+      setSelected((current) => {
+        if (!current || current.session.id !== sessionId) return current;
+        return {
+          ...current,
+          session: {
+            ...current.session,
+            status: detail.session.status,
+            updatedAt: detail.session.updatedAt,
+          },
+          events: mergeEvents(detail.events),
+        };
+      });
+    } catch {
+      // 写操作已成功并已在本地更新事件，详情刷新失败不覆盖本地状态
+    } finally {
+      if (detailControllerRef.current === controller) {
+        detailControllerRef.current = null;
+      }
+    }
   }
 
   function applySessionResult(
@@ -188,18 +273,21 @@ export function ResearchPage({
     if (!beginAction('addIdea')) return;
     const request = detailRequest.current;
     const seq = ++writeSeq.current;
+    const submittedIdea = idea;
+    const submittedStrategy = strategy;
     try {
-      const session = await addIdea({ strategy, content: idea });
-      if (!isCurrentWrite(request, seq)) return;
-      setIdea('');
+      const session = await addIdea({ strategy: submittedStrategy, content: submittedIdea });
+      if (!mountedRef.current) return;
+      setIdea((current) => (current === submittedIdea ? '' : current));
       setNotice(copy.ideaAdded);
       setError('');
-      await selectSession(session.id, false);
-    } catch {
       if (isCurrentWrite(request, seq)) {
-        setNotice('');
-        setError(copy.saveFailed);
+        await selectSession(session.id, false);
       }
+    } catch {
+      if (!mountedRef.current) return;
+      setNotice('');
+      setError(copy.saveFailed);
     } finally {
       endAction('addIdea');
     }
@@ -261,11 +349,15 @@ export function ResearchPage({
     const request = detailRequest.current;
     const seq = ++writeSeq.current;
     const sessionId = selected.session.id;
-    const editAtStart = editRevision.current;
     try {
       await exclude(sessionId, eventId);
       if (!isCurrentWrite(request, seq)) return;
-      if (editRevision.current === editAtStart) await selectSession(sessionId);
+      updateSelectedEvents(sessionId, (events) => events.filter((event) => event.id !== eventId));
+      setNotice(copy.excluded);
+      setError('');
+      await refreshSelectedDetail(sessionId, request, seq, (events) =>
+        events.filter((event) => event.id !== eventId)
+      );
     } catch {
       if (isCurrentWrite(request, seq)) {
         setNotice('');
@@ -283,11 +375,21 @@ export function ResearchPage({
     const request = detailRequest.current;
     const seq = ++writeSeq.current;
     const sessionId = selected.session.id;
-    const editAtStart = editRevision.current;
+    const assignedEvent = unassignedEvents.find((event) => event.id === eventId);
+    const localAssigned = assignedEvent ? { ...assignedEvent, sessionId } : undefined;
+    const mergeEvents = (events: ResearchEvent[]): ResearchEvent[] => {
+      if (!localAssigned || events.some((event) => event.id === localAssigned.id)) {
+        return events;
+      }
+      return [...events, localAssigned];
+    };
     try {
       await assign(sessionId, eventId);
       if (!isCurrentWrite(request, seq)) return;
-      if (editRevision.current === editAtStart) await selectSession(sessionId);
+      updateSelectedEvents(sessionId, mergeEvents);
+      setNotice(copy.assigned);
+      setError('');
+      await refreshSelectedDetail(sessionId, request, seq, mergeEvents);
     } catch {
       if (isCurrentWrite(request, seq)) {
         setNotice('');
@@ -313,11 +415,12 @@ export function ResearchPage({
     );
   }
 
+  const addIdeaPending = pendingAction === 'addIdea';
   return (
     <div className={styles.layout}>
       <section className={styles.sessions} aria-label={copy.sessions}>
         <h2>{copy.sessions}</h2>
-        <div aria-label={copy.strategyCatalog}>
+        <section aria-label={copy.strategyCatalog}>
           <h3>{copy.strategyCatalog}</h3>
           {strategiesLoading && !strategiesError ? (
             <p className={styles.empty} role="status">
@@ -339,7 +442,7 @@ export function ResearchPage({
           ) : !strategiesLoading && strategies.length === 0 ? (
             <p className={styles.empty}>{copy.strategyCatalogEmpty}</p>
           ) : null}
-        </div>
+        </section>
         <label>
           {c.filter}
           <select
@@ -401,7 +504,7 @@ export function ResearchPage({
         <label>
           {copy.strategy}
           <select
-            disabled={catalogBlocked}
+            disabled={catalogBlocked || addIdeaPending}
             onChange={(event) => setStrategy(event.target.value)}
             value={strategy}
           >
@@ -412,7 +515,7 @@ export function ResearchPage({
         <label>
           {copy.inspiration}
           <textarea
-            disabled={catalogBlocked}
+            disabled={catalogBlocked || addIdeaPending}
             onChange={(event) => setIdea(event.target.value)}
             value={idea}
           />

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ResearchPage } from '../src/components/research-page';
 import { getResearchCopy } from '../src/appData';
@@ -343,5 +343,105 @@ describe('ResearchPage', () => {
     expect(await screen.findByText('调整研究导航')).toBeInTheDocument();
     expect(fetchUnassignedResearchEvents).toHaveBeenCalledTimes(2);
     expect(fetchResearchSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes an excluded event while preserving unsaved edits and gives feedback', async () => {
+    render(
+      <ResearchPage strategies={[{ id: 'dual_ma', name: '双均线' }]} copy={getResearchCopy('zh')} />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /双均线研究/u }));
+    await screen.findByDisplayValue('双均线研究');
+    fireEvent.change(screen.getByLabelText('研究目标'), { target: { value: '未保存目标' } });
+    expect(screen.getByText('回测已完成')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '排除' }));
+    expect(await screen.findByText('事件已排除。')).toBeInTheDocument();
+    await waitFor(() => expect(excludeResearchEvent).toHaveBeenCalledWith('rs-1', 're-1'));
+    expect(fetchResearchSession).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('回测已完成')).toBeNull();
+    expect(screen.queryByRole('button', { name: '排除' })).toBeNull();
+    expect(screen.getByLabelText('研究目标')).toHaveValue('未保存目标');
+  });
+
+  it('adds an assigned event to the detail timeline while preserving unsaved edits', async () => {
+    render(
+      <ResearchPage strategies={[{ id: 'dual_ma', name: '双均线' }]} copy={getResearchCopy('zh')} />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /双均线研究/u }));
+    await screen.findByDisplayValue('双均线研究');
+    fireEvent.change(screen.getByLabelText('待验证问题'), { target: { value: '未保存问题' } });
+    const detailPanel = screen.getByRole('region', { name: '候选内容' });
+    expect(within(detailPanel).queryByText('调整研究导航')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '归入当前研究' }));
+    expect(await screen.findByText('事件已归入当前研究。')).toBeInTheDocument();
+    await waitFor(() => expect(assignResearchEvent).toHaveBeenCalledWith('rs-1', 're-unassigned'));
+    expect(fetchResearchSession).toHaveBeenCalledTimes(2);
+    expect(within(detailPanel).getByText('调整研究导航')).toBeInTheDocument();
+    expect(within(detailPanel).getByText('回测已完成')).toBeInTheDocument();
+    expect(screen.getByLabelText('待验证问题')).toHaveValue('未保存问题');
+  });
+
+  it('reports idea success after switching sessions and locks the inspiration input while pending', async () => {
+    const addRequest = deferred<{ session: ResearchSession; event: typeof unassignedEvent }>();
+    vi.mocked(addManualInspiration).mockReturnValueOnce(addRequest.promise);
+    vi.mocked(fetchResearchSession)
+      .mockResolvedValueOnce({ session: firstSession, events: [] })
+      .mockResolvedValueOnce({ session: secondSession, events: [] });
+
+    render(
+      <ResearchPage strategies={[{ id: 'dual_ma', name: '双均线' }]} copy={getResearchCopy('zh')} />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /双均线研究/u }));
+    await screen.findByDisplayValue('双均线研究');
+    const strategySelect = screen.getByRole('combobox', { name: '策略' });
+    const ideaInput = screen.getByRole('textbox', { name: '灵感内容' });
+    const addButton = screen.getByRole('button', { name: '添加灵感' });
+    fireEvent.change(strategySelect, { target: { value: 'dual_ma' } });
+    fireEvent.change(ideaInput, { target: { value: '提交的灵感' } });
+    fireEvent.click(addButton);
+    expect(addManualInspiration).toHaveBeenCalledTimes(1);
+    expect(addButton).toBeDisabled();
+    expect(ideaInput).toBeDisabled();
+    expect(strategySelect).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /波动率研究/u }));
+    await screen.findByDisplayValue('波动率研究');
+    await act(async () => {
+      addRequest.resolve({
+        session: { ...firstSession, id: 'rs-new', title: '新灵感研究' },
+        event: unassignedEvent,
+      });
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('灵感已添加。')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('波动率研究')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '灵感内容' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: '添加灵感' })).toBeEnabled();
+  });
+
+  it('aborts the previous detail request when switching sessions and on unmount', async () => {
+    const firstDetail = deferred<ResearchSessionDetail>();
+    const signals: Array<AbortSignal | undefined> = [];
+    vi.mocked(fetchResearchSession).mockImplementation((id, signal) => {
+      signals.push(signal);
+      if (id === 'rs-1') return firstDetail.promise;
+      return Promise.resolve({ session: secondSession, events: [] });
+    });
+
+    const view = render(
+      <ResearchPage strategies={[{ id: 'dual_ma', name: '双均线' }]} copy={getResearchCopy('zh')} />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /双均线研究/u }));
+    await waitFor(() => expect(signals.length).toBe(1));
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[0]?.aborted).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /波动率研究/u }));
+    await screen.findByDisplayValue('波动率研究');
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals.length).toBe(2);
+    expect(signals[1]?.aborted).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /双均线研究/u }));
+    await waitFor(() => expect(signals.length).toBe(3));
+    expect(signals[2]?.aborted).toBe(false);
+    view.unmount();
+    expect(signals[2]?.aborted).toBe(true);
   });
 });

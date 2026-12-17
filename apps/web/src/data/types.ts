@@ -802,6 +802,8 @@ export interface ResearchCopy {
   saved: string;
   finished: string;
   ideaAdded: string;
+  excluded: string;
+  assigned: string;
 }
 
 // ─── 回测报告类型（10 大模块） ──────────────────────────────

@@ -53,7 +53,7 @@ export function RunHistory({
     <section className={s.panel}>
       <h3>{c.history}</h3>
       {history.loading && !history.loaded ? (
-        c.loading
+        <p role="status">{c.loading}</p>
       ) : history.error && !history.loaded ? (
         <div role="alert">
           <p>{describeApiError(history.error, ui)}</p>
@@ -129,7 +129,7 @@ function CompletedReport({ id, language }: { id: string; language: LanguageCode 
       <PersistedReport language={language} report={report.data} />
     </details>
   ) : (
-    <p>{c.loading}</p>
+    <p role="status">{c.loading}</p>
   );
 }
 export function RunStatus({
@@ -176,7 +176,9 @@ export function RunStatus({
         </div>
       )}
       {!run ? (
-        !runError && !error && (loading || busy) && c.loading
+        !runError && !error && (loading || busy) ? (
+          <p role="status">{c.loading}</p>
+        ) : null
       ) : (
         <>
           <div className={s.row}>
@@ -794,7 +796,7 @@ export function RunWorkspace({
             </button>
           </>
         ) : configState.status === 'loading' || instruments.loading ? (
-          c.loading
+          <p role="status">{c.loading}</p>
         ) : (
           <>
             <form
@@ -952,7 +954,9 @@ export function RunWorkspace({
             )}
             <div className={s.row}>
               <span>{c.coverage}</span>
-              {coverageState.status === 'loading' && <span>{c.coverageLoading}</span>}
+              {coverageState.status === 'loading' && (
+                <span role="status">{c.coverageLoading}</span>
+              )}
               {coverageState.status === 'ready' && (
                 <>
                   <strong>

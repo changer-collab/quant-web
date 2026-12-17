@@ -57,6 +57,7 @@ export function useResearchSessions() {
   }, []);
 
   const applySessionLocally = useCallback((session: ResearchSession) => {
+    if (!mountedRef.current) return;
     setSessionState((prev) => {
       const list = prev.data ?? [];
       const exists = list.some((item) => item.id === session.id);
@@ -121,9 +122,12 @@ export function useResearchSessions() {
     void reloadEvents();
   }, [reloadSessions, reloadEvents]);
 
-  const getDetail = useCallback(async (id: string): Promise<ResearchSessionDetail> => {
-    return fetchResearchSession(id);
-  }, []);
+  const getDetail = useCallback(
+    async (id: string, signal?: AbortSignal): Promise<ResearchSessionDetail> => {
+      return fetchResearchSession(id, signal);
+    },
+    []
+  );
 
   const save = useCallback(
     async (
