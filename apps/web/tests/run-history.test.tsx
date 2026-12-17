@@ -23,6 +23,7 @@ vi.mock('../src/api/runs', () => ({
   fetchRunPreview: vi.fn(),
   fetchRuns: async () => [],
   fetchInstruments: async () => [{ symbol: '600519.SH', timeframes: ['1d'] }],
+  fetchResearchCoverage: async () => ({ status: 'covered' }),
 }));
 const run = {
   runId: 'r1',

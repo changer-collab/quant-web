@@ -471,10 +471,10 @@ export interface UiCopy {
   emptyStrategies: string;
   release: Record<
     | 'running'
-    | 'coverage'
     | 'noInstruments'
     | 'source'
     | 'symbol'
+    | 'benchmark'
     | 'start'
     | 'end'
     | 'query'
@@ -484,7 +484,33 @@ export interface UiCopy {
     | 'incomplete'
     | 'different'
     | 'runDisabled'
-    | 'totalReturn',
+    | 'totalReturn'
+    | 'validationRequired'
+    | 'dateOrder'
+    | 'staleQuery'
+    | 'coveragePrompt'
+    | 'covered'
+    | 'incompleteCoverage'
+    | 'unavailable'
+    | 'queryFailed'
+    | 'retry'
+    | 'firstDate'
+    | 'lastDate'
+    | 'suspendedDays'
+    | 'missingDates'
+    | 'missingBenchmarkDates'
+    | 'unavailableDates'
+    | 'unknownYears'
+    | 'daysUnit'
+    | 'yearsUnit'
+    | 'syncStatus'
+    | 'syncSuccess'
+    | 'syncFailed'
+    | 'noSync'
+    | 'attemptedAt'
+    | 'lastCommittedDate'
+    | 'failedDate'
+    | 'errorCode',
     string
   >;
   navigation: {

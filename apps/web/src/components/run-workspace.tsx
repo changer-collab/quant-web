@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react';
 import {
   fetchInstruments,
+  fetchResearchCoverage,
   fetchRuns,
   fetchRunPreview,
   preflightRun,
   type PreparedRun,
 } from '../api/runs';
 import { fetchStrategyConfig, saveStrategyConfig } from '../api/strategies-config';
-import { ApiError, apiGet } from '../api/client';
+import { ApiError } from '../api/client';
 import { fetchPreview } from '../api/preview';
 import { useApi } from '../hooks/useApi';
 import { useBacktestRun } from '../hooks/useBacktestRun';
@@ -252,9 +253,7 @@ export function RunWorkspace({
       hash.current = saved.configSnapshot.hash;
       if (request !== version.current) return;
       const { symbol, benchmark, startDate: start, endDate: end } = draft;
-      const result = await apiGet<{ status: string }>(
-        '/data/research-coverage?' + new URLSearchParams({ symbol, benchmark, start, end })
-      );
+      const result = await fetchResearchCoverage({ symbol, benchmark, start, end });
       if (request !== version.current) return;
       setCoverage(result.status);
       const input = await preflightRun({ ...draft, strategyId, configHash: hash.current });

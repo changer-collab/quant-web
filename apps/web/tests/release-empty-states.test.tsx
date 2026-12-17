@@ -18,7 +18,8 @@ function open(page: string, tasks: object[] = []) {
 
 it('shows no invented market coverage', async () => {
   open('data');
-  expect(await screen.findByText('没有可验证覆盖')).toBeDefined();
+  expect(await screen.findByText('暂无标的')).toBeDefined();
+  expect(screen.queryByText('暂无可核验覆盖')).toBeNull();
   expect(screen.queryByText('99.1%')).toBeNull();
   expect(screen.queryByText('CSI 500')).toBeNull();
 });

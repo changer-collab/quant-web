@@ -76,5 +76,60 @@ export function fetchRuns(filter: RunFilters = {}): Promise<RunSummary[]> {
 
 export const fetchRunPreview = (id: string) =>
   apiGet<import('../data/types').PreviewResponse>('/runs/preview/' + encodeURIComponent(id));
+
+export type ResearchExchange = 'SSE' | 'SZSE' | 'BSE';
+
+export interface ResearchInstrument {
+  symbol: string;
+  name?: string;
+  exchange: ResearchExchange;
+  timeframes: string[];
+}
+
+export interface ResearchCoverageQuery {
+  symbol: string;
+  benchmark: string;
+  start: string;
+  end: string;
+}
+
+export type ResearchCoverageStatus = 'covered' | 'incomplete' | 'unavailable';
+
+export interface ResearchCoverage {
+  status: ResearchCoverageStatus;
+  source: string;
+  symbol: string;
+  benchmark: string;
+  requested: { start: string; end: string };
+  actual: {
+    firstDate: string | null;
+    lastDate: string | null;
+    expectedDays: number;
+    tradingDays: number;
+    suspendedDays: number;
+    missingDates: string[];
+    missingBenchmarkDates: string[];
+    unavailableDates: string[];
+    unknownYears: number[];
+  };
+  lastSync: {
+    status: 'failed' | 'success';
+    attemptedAt: number;
+    lastCommittedDate: string | null;
+    failedDate: string | null;
+    errorCode: string | null;
+  } | null;
+}
+
 export const fetchInstruments = () =>
-  apiGet<{ symbol: string; timeframes: string[] }[]>('/data/research-instruments');
+  apiGet<ResearchInstrument[]>('/data/research-instruments');
+
+export function fetchResearchCoverage(query: ResearchCoverageQuery): Promise<ResearchCoverage> {
+  const search = new URLSearchParams({
+    symbol: query.symbol,
+    benchmark: query.benchmark,
+    start: query.start,
+    end: query.end,
+  });
+  return apiGet<ResearchCoverage>('/data/research-coverage?' + search);
+}
