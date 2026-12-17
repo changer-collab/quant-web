@@ -18,17 +18,32 @@ function firstNumber(...values: unknown[]): number | null {
   return null;
 }
 
+function normalizePoints(value: unknown): Point[] {
+  if (!Array.isArray(value)) return [];
+  const points: Point[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const date = typeof item.date === 'string' ? item.date.trim() : '';
+    const equity = item.equity;
+    if (!date || typeof equity !== 'number' || !Number.isFinite(equity)) continue;
+    points.push({ date, equity });
+  }
+  return points;
+}
+
 function EquityChart({
-  equity,
-  benchmark,
+  equity: equityInput,
+  benchmark: benchmarkInput,
   language,
 }: {
-  equity: Point[];
-  benchmark: Point[];
+  equity: unknown;
+  benchmark: unknown;
   language: LanguageCode;
 }) {
   const c = labels(language);
-  if (!equity?.length || !equity.every((p) => typeof p.equity === 'number' && p.date)) return null;
+  const equity = normalizePoints(equityInput);
+  if (!equity.length) return null;
+  const benchmark = normalizePoints(benchmarkInput);
   const points = [...equity, ...benchmark].map((p) => p.equity);
   const min = Math.min(...points),
     max = Math.max(...points);
@@ -70,8 +85,6 @@ const renderedDetailKeys = new Set([
   'runId',
   'taskId',
   'reportId',
-  'metrics',
-  'tradeStats',
   'orders',
   'trades',
   'equityCurve',
@@ -98,23 +111,11 @@ export function PersistedReport({
   const numeric = (value: unknown) =>
     typeof value === 'number' && Number.isFinite(value) ? String(value) : missing;
   const legacy = (value: unknown) => (input ? undefined : value);
-  const totalReturn = firstNumber(
-    metrics.totalReturn,
-    tradeStats.totalReturn,
-    legacy(report.totalReturn)
-  );
-  const annualizedReturn = firstNumber(
-    metrics.annualizedReturn,
-    tradeStats.annualizedReturn,
-    legacy(report.annualizedReturn)
-  );
-  const benchmarkReturn = firstNumber(metrics.benchmarkReturn, tradeStats.benchmarkReturn);
-  const maxDrawdown = firstNumber(
-    metrics.maxDrawdown,
-    tradeStats.maxDrawdown,
-    legacy(report.maxDrawdown)
-  );
-  const totalFees = firstNumber(metrics.totalFees, tradeStats.totalFees);
+  const totalReturn = firstNumber(metrics.totalReturn, legacy(report.totalReturn));
+  const annualizedReturn = firstNumber(metrics.annualizedReturn, legacy(report.annualizedReturn));
+  const benchmarkReturn = firstNumber(metrics.benchmarkReturn);
+  const maxDrawdown = firstNumber(metrics.maxDrawdown, legacy(report.maxDrawdown));
+  const totalFees = firstNumber(metrics.totalFees);
   const totalTrades = firstNumber(
     metrics.totalTrades,
     tradeStats.totalTrades,
@@ -123,14 +124,14 @@ export function PersistedReport({
   const winRate = firstNumber(
     metrics.tradeWinRate,
     metrics.winRate,
-    tradeStats.tradeWinRate,
     tradeStats.winRate,
     legacy(report.winRate)
   );
   const runId = report.runId ?? (typeof data.runId === 'string' ? data.runId : undefined);
   const strategyName = typeof report.strategyName === 'string' ? report.strategyName.trim() : '';
   const runInputStrategyId = typeof input?.strategyId === 'string' ? input.strategyId.trim() : '';
-  const strategyId = runInputStrategyId || strategyName || undefined;
+  const fallbackStrategyId = /^[a-z][a-z0-9_]*$/.test(strategyName) ? strategyName : '';
+  const strategyId = runInputStrategyId || fallbackStrategyId || undefined;
 
   const textValue = (value: unknown) => {
     if (typeof value === 'string') return value.trim() ? value : c.fieldMissing;
@@ -194,10 +195,10 @@ export function PersistedReport({
           <span>{c.winRate}</span> <strong>{ratio(winRate)}</strong>
         </div>
       </div>
-      {input && Array.isArray(data.equityCurve) && (
+      {input && (
         <EquityChart
           equity={data.equityCurve}
-          benchmark={Array.isArray(data.benchmarkCurve) ? data.benchmarkCurve : []}
+          benchmark={data.benchmarkCurve}
           language={language}
         />
       )}
@@ -207,7 +208,7 @@ export function PersistedReport({
           orders.length === 0 ? (
             <p className={s.detailEmpty}>{c.noOrders}</p>
           ) : (
-            <div className={s.tableScroll}>
+            <div className={s.tableScroll} data-table-scroll="true">
               <table className={s.detailTable} aria-label={c.orders}>
                 <thead>
                   <tr>
@@ -253,7 +254,7 @@ export function PersistedReport({
           trades.length === 0 ? (
             <p className={s.detailEmpty}>{c.noTrades}</p>
           ) : (
-            <div className={s.tableScroll}>
+            <div className={s.tableScroll} data-table-scroll="true">
               <table className={s.detailTable} aria-label={c.trades}>
                 <thead>
                   <tr>

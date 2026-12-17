@@ -199,6 +199,24 @@ it('opens both attempts and the persisted report without streaming a terminal ta
   expect(reportLink.className).toContain('primaryAction');
   expect(streamTask).not.toHaveBeenCalled();
 });
+it('keeps a secondary report link for non-completed runs with a report id', async () => {
+  vi.mocked(fetchRun).mockResolvedValue({ ...run, status: 'running', reportId: 'report-1' });
+  vi.mocked(fetchTask).mockResolvedValue({
+    id: 't2',
+    type: 'backtest',
+    status: 'running',
+    payload: {},
+    submittedAt: 1,
+  });
+  vi.mocked(streamTask).mockReturnValue(vi.fn());
+  render(<RunPage runId="r1" navigate={vi.fn()} language="zh" />);
+  const link = await screen.findByRole('link', { name: '回测报告' });
+  expect(link).toHaveAttribute('href', '?page=backtest&reportId=report-1');
+  expect(link.className).toContain('secondaryAction');
+  expect(link.className).not.toContain('primaryAction');
+  expect(screen.queryByRole('link', { name: '查看回测报告' })).toBeNull();
+});
+
 it('shows a classified run detail error and retries only GET for the same run', async () => {
   vi.mocked(fetchRun)
     .mockRejectedValueOnce(new ApiError(403, 'forbidden', { code: 'FORBIDDEN' }))
@@ -631,6 +649,7 @@ it('renders persisted order and trade tables with linked IDs, reasons and zero v
             totalFees: 12.34,
             totalTrades: 3,
             tradeWinRate: 0.5,
+            closedTradeCount: 1,
           },
           orders: [
             {
@@ -748,7 +767,7 @@ it('renders persisted order and trade tables with linked IDs, reasons and zero v
   expect(within(tradeRows[1]).getAllByText('5')).toHaveLength(2);
   expect(within(tradeRows[1]).getByText('0')).toHaveTextContent('0');
 
-  expect(container.querySelectorAll('[class*="tableScroll"]')).toHaveLength(2);
+  expect(container.querySelectorAll('[data-table-scroll="true"]')).toHaveLength(2);
   expect(screen.getByText('累计收益').closest('div')).toHaveTextContent('12.34%');
   expect(screen.getByText('年化收益').closest('div')).toHaveTextContent('5.67%');
   expect(screen.getByText('基准收益').closest('div')).toHaveTextContent('4.56%');
@@ -760,6 +779,9 @@ it('renders persisted order and trade tables with linked IDs, reasons and zero v
     '?page=research&strategyId=dual_ma'
   );
   expect(screen.queryByText(/"order-1"/)).toBeNull();
+  const metricsDetails = screen.getByText('metrics').closest('details');
+  expect(metricsDetails).not.toBeNull();
+  expect(metricsDetails).toHaveTextContent('closedTradeCount');
 });
 
 it('distinguishes empty detail arrays from historical reports without saved details', () => {
@@ -786,7 +808,20 @@ it('distinguishes empty detail arrays from historical reports without saved deta
     <PersistedReport
       language="zh"
       report={persistedReport({
-        reportData: { tradeStats: { totalTrades: 4, winRate: 0.5, totalFees: 0 } },
+        reportData: {
+          tradeStats: {
+            totalTrades: 4,
+            winningTrades: 3,
+            losingTrades: 1,
+            winRate: 0.5,
+            profitLossRatio: 1.8,
+            avgHoldingDays: 6,
+            turnoverRate: 0.25,
+            maxSingleProfit: 0.12,
+            maxSingleLoss: -0.05,
+            pnlDistribution: [0.1, -0.05, 0.08, 0.02],
+          },
+        },
       })}
     />
   );
@@ -796,9 +831,14 @@ it('distinguishes empty detail arrays from historical reports without saved deta
   expect(screen.getByText('累计收益').closest('div')).toHaveTextContent('10.00%');
   expect(screen.getByText('年化收益').closest('div')).toHaveTextContent('20.00%');
   expect(screen.getByText('最大回撤').closest('div')).toHaveTextContent('5.00%');
+  expect(screen.getByText('基准收益').closest('div')).toHaveTextContent('历史记录缺失');
   expect(screen.getByText('胜率').closest('div')).toHaveTextContent('50.00%');
   expect(screen.getByText('成交次数').closest('div')).toHaveTextContent('4');
-  expect(screen.getByText('费用').closest('div')).toHaveTextContent('0');
+  expect(screen.getByText('费用').closest('div')).toHaveTextContent('历史记录缺失');
+  const tradeStatsDetails = screen.getByText('tradeStats').closest('details');
+  expect(tradeStatsDetails).not.toBeNull();
+  expect(tradeStatsDetails).toHaveTextContent('profitLossRatio');
+  expect(tradeStatsDetails).toHaveTextContent('avgHoldingDays');
 });
 
 it('renders missing markers for invalid rows while keeping valid rows and zero values', () => {
@@ -905,6 +945,141 @@ it('omits research link when no strategy id is available', () => {
   expect(screen.queryByRole('link', { name: '查看该策略的研究沉淀' })).toBeNull();
 });
 
+it('falls back to snake_case strategy name when run input id is missing', () => {
+  render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({
+        strategyName: 'dual_ma',
+        reportData: {
+          runInput: { initialCash: 100000 },
+          orders: [],
+          trades: [],
+        },
+      })}
+    />
+  );
+  expect(screen.getByRole('link', { name: '查看该策略的研究沉淀' })).toHaveAttribute(
+    'href',
+    '?page=research&strategyId=dual_ma'
+  );
+});
+
+it('omits research link for display-name-only strategy names', () => {
+  render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({
+        strategyName: 'Dual',
+        reportData: {
+          runInput: { initialCash: 100000 },
+          orders: [],
+          trades: [],
+        },
+      })}
+    />
+  );
+  expect(screen.queryByRole('link', { name: '查看该策略的研究沉淀' })).toBeNull();
+});
+
+it('filters malformed equity curve points and tolerates non-array benchmark curves', () => {
+  const malformed = render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({
+        reportData: {
+          runInput: { strategyId: 'dual_ma' },
+          metrics: {},
+          orders: [],
+          trades: [],
+          equityCurve: [
+            null,
+            'not-a-point',
+            { date: 20240101, equity: 100 },
+            { date: '2024-01-01', equity: null },
+            { date: '2024-01-02', equity: 100 },
+            { date: '2024-01-03', equity: 110 },
+          ],
+          benchmarkCurve: 'not-an-array',
+        },
+      })}
+    />
+  );
+  expect(screen.getByRole('img', { name: '权益曲线' })).toBeInTheDocument();
+  expect(screen.getByText('2024-01-02')).toBeInTheDocument();
+  expect(screen.getByText('2024-01-03')).toBeInTheDocument();
+  malformed.unmount();
+
+  const invalidEquity = render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({
+        reportData: {
+          runInput: { strategyId: 'dual_ma' },
+          metrics: {},
+          orders: [],
+          trades: [],
+          equityCurve: [null, { date: '2024-01-02', equity: 'bad' }],
+          benchmarkCurve: [null, { date: '2024-01-02', equity: 200 }],
+        },
+      })}
+    />
+  );
+  expect(screen.queryByRole('img', { name: '权益曲线' })).toBeNull();
+  invalidEquity.unmount();
+
+  render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({
+        reportData: {
+          runInput: { strategyId: 'dual_ma' },
+          metrics: {},
+          orders: [],
+          trades: [],
+          equityCurve: [{ date: '2024-01-02', equity: 100 }],
+          benchmarkCurve: [null, 'bad', { date: '2024-01-02', equity: 200 }],
+        },
+      })}
+    />
+  );
+  expect(screen.getByRole('img', { name: '权益曲线' })).toBeInTheDocument();
+});
+
+it('tolerates null reportData, null metrics and non-array details', () => {
+  const nullData = render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({ reportData: null as unknown as Record<string, unknown> })}
+    />
+  );
+  expect(screen.getAllByText('历史记录缺失').length).toBeGreaterThan(0);
+  expect(screen.getAllByText('历史记录未保存明细')).toHaveLength(2);
+  expect(screen.queryByRole('table')).toBeNull();
+  nullData.unmount();
+
+  render(
+    <PersistedReport
+      language="zh"
+      report={persistedReport({
+        reportData: {
+          runInput: { strategyId: 'dual_ma' },
+          metrics: null,
+          orders: 'not-an-array',
+          trades: { nope: true },
+        },
+      })}
+    />
+  );
+  expect(screen.getAllByText('未计算').length).toBeGreaterThan(0);
+  expect(screen.getAllByText('历史记录未保存明细')).toHaveLength(2);
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.getByRole('link', { name: '查看该策略的研究沉淀' })).toHaveAttribute(
+    'href',
+    '?page=research&strategyId=dual_ma'
+  );
+});
+
 it('uses run input strategy for research links and English copy', () => {
   const { container } = render(
     <PersistedReport
@@ -928,7 +1103,7 @@ it('uses run input strategy for research links and English copy', () => {
   expect(container.textContent).not.toMatch(/[\u4e00-\u9fff]/u);
 });
 
-it('keeps execution progress and failure reasons on task detail views', async () => {
+it('keeps failure reasons and retry on task detail views', async () => {
   vi.mocked(fetchRun).mockResolvedValue({
     ...run,
     status: 'failed',
