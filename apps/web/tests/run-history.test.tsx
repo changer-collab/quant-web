@@ -112,7 +112,12 @@ it('locks concurrent submissions and retains a key only for retransmission', asy
 it('blocks failed preflight and invalidates a prepared input when a date changes', async () => {
   vi.stubGlobal(
     'fetch',
-    vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: 'covered' }) })
+    vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ status: 'covered' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    )
   );
   vi.mocked(preflightRun)
     .mockRejectedValueOnce(

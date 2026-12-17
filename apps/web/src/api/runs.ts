@@ -50,12 +50,49 @@ export interface PreflightError {
   issues: Array<{ code: string; date?: string; message: string }>;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasStringFields(value: unknown, fields: string[]): value is Record<string, unknown> {
+  return isRecord(value) && fields.every((field) => typeof value[field] === 'string');
+}
+
+function isRunSummary(value: unknown): boolean {
+  return hasStringFields(value, ['runId', 'status', 'taskId', 'strategyId']);
+}
+
+function isRunDetail(value: unknown): boolean {
+  return hasStringFields(value, ['runId']);
+}
+
+function isResearchInstrument(value: unknown): boolean {
+  return isRecord(value) && typeof value.symbol === 'string' && Array.isArray(value.timeframes);
+}
+
+function isResearchInstrumentList(value: unknown): boolean {
+  return Array.isArray(value) && value.every(isResearchInstrument);
+}
+
+function isResearchCoverage(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.status === 'string' &&
+    typeof value.source === 'string' &&
+    isRecord(value.actual)
+  );
+}
+
 export const preflightRun = (draft: RunDraft) => apiPost<PreparedRun>('/runs/preflight', draft);
 export const startRun = (runInputId: string, idempotencyKey: string) =>
   apiPost<RunAttempt>('/runs', { runInputId, idempotencyKey });
 export const retryRun = (runId: string, idempotencyKey: string) =>
   apiPost<RunAttempt>('/runs/' + encodeURIComponent(runId) + '/retry', { idempotencyKey });
-export const fetchRun = (runId: string) => apiGet<RunDetail>('/runs/' + encodeURIComponent(runId));
+export const fetchRun = (runId: string) =>
+  apiGet<RunDetail>('/runs/' + encodeURIComponent(runId), {
+    validate: isRunDetail,
+    label: 'run detail',
+  });
 
 type RunFilters = {
   strategyId?: string;
@@ -71,7 +108,10 @@ export function fetchRuns(filter: RunFilters = {}): Promise<RunSummary[]> {
   if (filter.from) search.set('from', filter.from);
   if (filter.to) search.set('to', filter.to);
   const query = search.toString();
-  return apiGet<RunSummary[]>('/runs' + (query ? '?' + query : ''));
+  return apiGet<RunSummary[]>('/runs' + (query ? '?' + query : ''), {
+    validate: (value) => Array.isArray(value) && value.every(isRunSummary),
+    label: 'runs',
+  });
 }
 
 export const fetchRunPreview = (id: string) =>
@@ -122,7 +162,10 @@ export interface ResearchCoverage {
 }
 
 export const fetchInstruments = () =>
-  apiGet<ResearchInstrument[]>('/data/research-instruments');
+  apiGet<ResearchInstrument[]>('/data/research-instruments', {
+    validate: isResearchInstrumentList,
+    label: 'research instruments',
+  });
 
 export function fetchResearchCoverage(query: ResearchCoverageQuery): Promise<ResearchCoverage> {
   const search = new URLSearchParams({
@@ -131,5 +174,8 @@ export function fetchResearchCoverage(query: ResearchCoverageQuery): Promise<Res
     start: query.start,
     end: query.end,
   });
-  return apiGet<ResearchCoverage>('/data/research-coverage?' + search);
+  return apiGet<ResearchCoverage>('/data/research-coverage?' + search, {
+    validate: isResearchCoverage,
+    label: 'research coverage',
+  });
 }

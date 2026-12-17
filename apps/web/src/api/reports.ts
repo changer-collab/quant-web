@@ -24,6 +24,23 @@ export interface ApiReportDetail extends ApiReportSummary {
   reportData: Record<string, unknown>;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isReportSummary(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.taskId === 'string' &&
+    typeof value.strategyName === 'string'
+  );
+}
+
+function isReportDetail(value: unknown): boolean {
+  return isRecord(value) && typeof value.id === 'string';
+}
+
 /** 获取报告列表 */
 export function fetchReports(filter?: {
   strategy?: string;
@@ -41,12 +58,18 @@ export function fetchReports(filter?: {
   if (filter?.limit !== undefined) params.set('limit', String(filter.limit));
   if (filter?.offset !== undefined) params.set('offset', String(filter.offset));
   const query = params.toString() ? `?${params.toString()}` : '';
-  return apiGet<ApiReportSummary[]>(`/reports${query}`);
+  return apiGet<ApiReportSummary[]>(`/reports${query}`, {
+    validate: (value) => Array.isArray(value) && value.every(isReportSummary),
+    label: 'reports',
+  });
 }
 
 /** 获取报告详情 */
 export function fetchReport(id: string): Promise<ApiReportDetail> {
-  return apiGet<ApiReportDetail>(`/reports/${encodeURIComponent(id)}`);
+  return apiGet<ApiReportDetail>(`/reports/${encodeURIComponent(id)}`, {
+    validate: isReportDetail,
+    label: 'report detail',
+  });
 }
 
 /** 删除报告 */
@@ -63,5 +86,8 @@ export function fetchReportCount(filter?: {
   if (filter?.strategy) params.set('strategy', filter.strategy);
   if (filter?.symbol) params.set('symbol', filter.symbol);
   const query = params.toString() ? `?${params.toString()}` : '';
-  return apiGet<{ count: number }>(`/reports/count${query}`);
+  return apiGet<{ count: number }>(`/reports/count${query}`, {
+    validate: (value) => isRecord(value) && typeof value.count === 'number',
+    label: 'report count',
+  });
 }

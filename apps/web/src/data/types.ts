@@ -517,6 +517,22 @@ export interface UiCopy {
     | 'errorCode',
     string
   >;
+  /** API 请求错误分类文案 */
+  apiErrors: {
+    auth: string;
+    forbidden: string;
+    notFound: string;
+    http: string;
+    network: string;
+    timeout: string;
+    response: string;
+    invalidContentType: string;
+    invalidJson: string;
+    invalidStructure: string;
+    retry: string;
+    refreshFailed: string;
+    unknown: string;
+  };
   navigation: {
     loading: string;
     loadError: string;

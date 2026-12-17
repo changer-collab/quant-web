@@ -8,10 +8,14 @@ function open(page: string, tasks: object[] = []) {
   window.history.replaceState(null, '', '?page=' + page);
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string) => ({
-      ok: true,
-      json: async () => (url === '/api/tasks' ? tasks : []),
-    }))
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const body = url === '/api/tasks' ? tasks : [];
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    })
   );
   render(<App />);
 }

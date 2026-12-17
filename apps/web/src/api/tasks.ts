@@ -40,13 +40,36 @@ export interface TaskStreamEvent {
   error?: { code: string; message: string };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isTask(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.status === 'string' &&
+    typeof value.type === 'string'
+  );
+}
+
+function isTaskDetail(value: unknown): boolean {
+  return isRecord(value) && typeof value.id === 'string';
+}
+
 export function fetchTasks(type?: ApiTaskType): Promise<ApiTask[]> {
   const query = type ? `?type=${type}` : '';
-  return apiGet<ApiTask[]>(`/tasks${query}`);
+  return apiGet<ApiTask[]>(`/tasks${query}`, {
+    validate: (value) => Array.isArray(value) && value.every(isTask),
+    label: 'tasks',
+  });
 }
 
 export function fetchTask(id: string): Promise<ApiTask> {
-  return apiGet<ApiTask>(`/tasks/${encodeURIComponent(id)}`);
+  return apiGet<ApiTask>(`/tasks/${encodeURIComponent(id)}`, {
+    validate: isTaskDetail,
+    label: 'task detail',
+  });
 }
 
 export function submitBacktest(payload: {

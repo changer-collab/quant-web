@@ -42,16 +42,49 @@ export interface ResearchSessionDetail {
   events: ResearchEvent[];
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasStringFields(value: unknown, fields: string[]): boolean {
+  return isRecord(value) && fields.every((field) => typeof value[field] === 'string');
+}
+
+function isResearchSession(value: unknown): boolean {
+  return hasStringFields(value, ['id', 'strategy', 'status']);
+}
+
+function isResearchEvent(value: unknown): boolean {
+  return hasStringFields(value, ['id', 'eventType']);
+}
+
+function isResearchSessionDetail(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isResearchSession(value.session) &&
+    Array.isArray(value.events)
+  );
+}
+
 export function fetchResearchSessions(): Promise<ResearchSession[]> {
-  return apiGet<ResearchSession[]>('/research/sessions');
+  return apiGet<ResearchSession[]>('/research/sessions', {
+    validate: (value) => Array.isArray(value) && value.every(isResearchSession),
+    label: 'research sessions',
+  });
 }
 
 export function fetchResearchSession(id: string): Promise<ResearchSessionDetail> {
-  return apiGet<ResearchSessionDetail>(`/research/sessions/${id}`);
+  return apiGet<ResearchSessionDetail>(`/research/sessions/${id}`, {
+    validate: isResearchSessionDetail,
+    label: 'research session detail',
+  });
 }
 
 export function fetchUnassignedResearchEvents(): Promise<ResearchEvent[]> {
-  return apiGet<ResearchEvent[]>('/research/events/unassigned');
+  return apiGet<ResearchEvent[]>('/research/events/unassigned', {
+    validate: (value) => Array.isArray(value) && value.every(isResearchEvent),
+    label: 'unassigned research events',
+  });
 }
 
 export function addManualInspiration(input: {
