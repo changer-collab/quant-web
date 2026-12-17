@@ -1,7 +1,6 @@
 """Publish the Git-tracked QuantForge preview proxy to its isolated runtime."""
 
 import argparse
-import base64
 import fcntl
 import http.client
 import json
@@ -34,40 +33,41 @@ def render(template, values):
     return re.sub(r"\{\$(QF_PREVIEW_[A-Z_]+)(?::[^}]*)?\}", replace, template)
 
 
-def verify(port, auth, *, check_api=True):
+def get(port, path):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        connection.request("GET", path, headers={"Host": "quantforge.yaozhineng.com"})
+        response = connection.getresponse()
+        return response.status, response.getheader("Content-Type", ""), response.read()
+    finally:
+        connection.close()
+
+
+def verify(port, *, home_status=200, check_api=True):
     cases = [
-        ("/", False, 401),
-        ("/", True, 200),
-        ("/demo/", False, 200),
-        ("/demo/report.html", False, 200),
-        ("/api/internal/tasks/pending", True, 404),
+        ("/", home_status),
+        ("/demo/", 200),
+        ("/demo/report.html", 200),
+        ("/api/internal/tasks/pending", 404),
     ]
     if check_api:
-        cases.extend([("/api/strategies", False, 401), ("/api/strategies", True, 200)])
-    for path, authenticated, expected in cases:
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
-        try:
-            headers = {"Host": "quantforge.yaozhineng.com"}
-            if authenticated:
-                headers["Authorization"] = auth
-            connection.request("GET", path, headers=headers)
-            response = connection.getresponse()
-            body = response.read()
-            if response.status != expected:
-                raise RuntimeError(f"{path} returned {response.status}, expected {expected}")
-            if path == "/api/strategies" and authenticated:
-                content_type = response.getheader("Content-Type", "").split(";", 1)[0].lower()
-                if content_type != "application/json" or not isinstance(json.loads(body), list):
-                    raise RuntimeError(f"{path} did not return a JSON strategy list")
-        finally:
-            connection.close()
+        cases.append(("/api/strategies", 200))
+    for path, expected in cases:
+        status, content_type, body = get(port, path)
+        if status != expected:
+            raise RuntimeError(f"{path} returned {status}, expected {expected}")
+        if path == "/api/strategies" and (
+            content_type.split(";", 1)[0].lower() != "application/json"
+            or not isinstance(json.loads(body), list)
+        ):
+            raise RuntimeError(f"{path} did not return a JSON strategy list")
 
 
-def wait_until_ready(port, auth, *, check_api=True):
+def wait_until_ready(port, *, home_status=200, check_api=True):
     deadline = time.monotonic() + 8
     while True:
         try:
-            verify(port, auth, check_api=check_api)
+            verify(port, home_status=home_status, check_api=check_api)
             return
         except (OSError, RuntimeError, ValueError):
             if time.monotonic() >= deadline:
@@ -120,21 +120,12 @@ def deploy(root, demo_root):
     check_proxy_process(pid, config)
     mode = stat.S_IMODE(config.stat().st_mode) & 0o600
     original = config.read_text(encoding="utf-8")
-    credentials = json.loads((runtime / "quantforge-validation.credentials.json").read_text())
-    username = credentials["username"]
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+", username):
-        raise RuntimeError("Invalid preview username")
-    accounts = re.findall(r"(?m)^\s*(\w[\w.-]*)[ \t]+(\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53})[ \t]*$", original)
-    if len(accounts) != 1 or accounts[0][0] != username:
-        raise RuntimeError("Expected one matching bcrypt account in the current preview proxy")
-    auth = "Basic " + base64.b64encode(f"{username}:{credentials['password']}".encode()).decode("ascii")
+    original_home_status, _, _ = get(port, "/")
     values = {
         "QF_PREVIEW_PORT": port,
         "QF_PREVIEW_API": upstream,
         "QF_PREVIEW_WEB_ROOT": root / "repo" / "apps" / "web" / "dist",
         "QF_PREVIEW_DEMO_ROOT": demo_root,
-        "QF_PREVIEW_USER": username,
-        "QF_PREVIEW_PASSWORD_HASH": accounts[0][1],
     }
     candidate = render(template, values)
     with socket.socket() as listener:
@@ -151,7 +142,7 @@ def deploy(root, demo_root):
             stderr=subprocess.DEVNULL,
         ) as process:
             try:
-                wait_until_ready(stage_port, auth)
+                wait_until_ready(stage_port)
             finally:
                 if process.poll() is None:
                     process.terminate()
@@ -162,11 +153,11 @@ def deploy(root, demo_root):
     try:
         run([caddy, "validate", "--config", str(config), "--adapter", "caddyfile"])
         reload_proxy(pid, config)
-        wait_until_ready(port, auth)
+        wait_until_ready(port)
     except BaseException:
         write_atomic(config, original, mode)
         reload_proxy(pid, config)
-        wait_until_ready(port, auth, check_api=False)
+        wait_until_ready(port, home_status=original_home_status, check_api=False)
         raise
     print(f"QuantForge preview verified. Previous configuration saved to {backup}")
 

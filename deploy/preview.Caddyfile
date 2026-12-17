@@ -9,6 +9,7 @@
 
 	@internal path /api/internal /api/internal/*
 	@api path /api /api/*
+	@demoPath path /demo /demo/*
 	@demo {
 		method GET HEAD
 		path /demo /demo/ /demo/report.html /demo/demo.css
@@ -26,24 +27,17 @@
 			root * "{$QF_PREVIEW_DEMO_ROOT:apps/web/dist}"
 			file_server
 		}
+		respond @demoPath 404
 
+		handle @api {
+			reverse_proxy {$QF_PREVIEW_API:127.0.0.1:3002}
+		}
+
+		# Keep the SPA rewrite in the UI handler so it cannot consume API requests.
 		handle {
-			route {
-				basic_auth {
-					{$QF_PREVIEW_USER:quantforge-preview} {$QF_PREVIEW_PASSWORD_HASH}
-				}
-
-				handle @api {
-					reverse_proxy {$QF_PREVIEW_API:127.0.0.1:3002}
-				}
-
-				# Keep the SPA rewrite in the UI handler so it cannot consume API requests.
-				handle {
-					root * "{$QF_PREVIEW_WEB_ROOT:apps/web/dist}"
-					try_files {path} /index.html
-					file_server
-				}
-			}
+			root * "{$QF_PREVIEW_WEB_ROOT:apps/web/dist}"
+			try_files {path} /index.html
+			file_server
 		}
 	}
 }

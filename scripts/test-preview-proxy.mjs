@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -12,9 +12,6 @@ import { fileURLToPath } from 'node:url';
 const caddyfile = fileURLToPath(new URL('../deploy/preview.Caddyfile', import.meta.url));
 const caddy = process.env.CADDY_BIN || 'caddy';
 const localhost = '127.0.0.1';
-const username = 'preview-test';
-const password = 'local-preview-test-password';
-const authorization = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
 
 async function listen(server) {
   const ready = once(server, 'listening');
@@ -45,7 +42,7 @@ async function waitForCaddy(request, child, readLog) {
   assert.fail(`Caddy 本地预览未启动\n${readLog()}`);
 }
 
-test('预览代理鉴权、转发 API 与提供静态页面', { timeout: 15000 }, async (t) => {
+test('公开工作台代理、API 转发与内部路由隔离', { timeout: 15000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'qf-preview-proxy-'));
   const webRoot = join(root, 'web');
   const demoRoot = join(root, 'public');
@@ -86,9 +83,6 @@ test('预览代理鉴权、转发 API 与提供静态页面', { timeout: 15000 }
   ]);
 
   const [apiPort, proxyPort] = await Promise.all([listen(api), availablePort()]);
-  const passwordHash = execFileSync(caddy, ['hash-password', '--plaintext', password], {
-    encoding: 'utf8',
-  }).trim();
   proxy = spawn(caddy, ['run', '--config', caddyfile, '--adapter', 'caddyfile'], {
     env: {
       ...process.env,
@@ -96,8 +90,6 @@ test('预览代理鉴权、转发 API 与提供静态页面', { timeout: 15000 }
       QF_PREVIEW_API: `${localhost}:${apiPort}`,
       QF_PREVIEW_WEB_ROOT: webRoot.replaceAll('\\', '/'),
       QF_PREVIEW_DEMO_ROOT: demoRoot.replaceAll('\\', '/'),
-      QF_PREVIEW_USER: username,
-      QF_PREVIEW_PASSWORD_HASH: passwordHash,
     },
     stdio: ['ignore', 'ignore', 'pipe'],
     windowsHide: true,
@@ -106,9 +98,8 @@ test('预览代理鉴权、转发 API 与提供静态页面', { timeout: 15000 }
   proxy.stderr.setEncoding('utf8').on('data', (chunk) => (log += chunk));
   await once(proxy, 'spawn');
 
-  function request(path, { authenticated = false, body, method = 'GET' } = {}) {
+  function request(path, { body, method = 'GET' } = {}) {
     const headers = { Host: 'quantforge.yaozhineng.com' };
-    if (authenticated) headers.Authorization = authorization;
     if (body) headers['Content-Type'] = 'application/json';
     return fetch(`http://${localhost}:${proxyPort}${path}`, {
       method,
@@ -121,35 +112,35 @@ test('预览代理鉴权、转发 API 与提供静态页面', { timeout: 15000 }
 
   await waitForCaddy(request, proxy, () => log);
 
-  await t.test('已认证请求保留 API 路径、查询参数、请求方法和 JSON', async () => {
+  await t.test('匿名请求保留 API 路径、查询参数、请求方法和 JSON', async () => {
     for (const [path, status] of [
       ['/api', 200],
       ['/api/strategies', 200],
       ['/api/runs?status=queued', 200],
       ['/api/no-such-route', 404],
     ]) {
-      const response = await request(path, { authenticated: true });
+      const response = await request(path);
       assert.equal(response.status, status, path);
       assert.match(response.headers.get('content-type') ?? '', /^application\/json\b/, path);
       assert.deepEqual(await response.json(), { path, method: 'GET', body: '' });
     }
 
-    const path = '/api/runs/preflight';
-    const body = JSON.stringify({ strategy: 'demo' });
-    const response = await request(path, { authenticated: true, method: 'POST', body });
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { path, method: 'POST', body });
+    for (const [path, method, body] of [
+      ['/api/runs/preflight', 'POST', JSON.stringify({ strategy: 'demo' })],
+      ['/api/research/sessions/test', 'PUT', JSON.stringify({ title: 'demo' })],
+      ['/api/reports/test', 'DELETE', undefined],
+    ]) {
+      const response = await request(path, { method, body });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { path, method, body: body ?? '' });
+    }
   });
 
-  await t.test('普通 API 要求登录，内部接口始终返回 404', async () => {
-    const anonymous = await request('/api/runs');
-    assert.equal(anonymous.status, 401);
-    assert.match(anonymous.headers.get('www-authenticate') ?? '', /^Basic\b/i);
-    await anonymous.arrayBuffer();
+  await t.test('内部接口始终返回 404', async () => {
     const upstreamCount = receivedPaths.length;
     for (const path of ['/api/internal', '/api/internal/tasks/pending']) {
-      for (const authenticated of [false, true]) {
-        const response = await request(path, { authenticated });
+      for (const method of ['GET', 'POST']) {
+        const response = await request(path, { method });
         assert.equal(response.status, 404, path);
         await response.arrayBuffer();
       }
@@ -157,7 +148,7 @@ test('预览代理鉴权、转发 API 与提供静态页面', { timeout: 15000 }
     assert.equal(receivedPaths.length, upstreamCount);
   });
 
-  await t.test('指定演示资源可匿名读取，其他路径继续要求登录', async () => {
+  await t.test('仅提供指定演示资源及方法', async () => {
     for (const [path, type, marker] of [
       ['/demo/', /^text\/html\b/, '公开演示'],
       ['/demo/report.html', /^text\/html\b/, '样例报告'],
@@ -176,18 +167,20 @@ test('预览代理鉴权、转发 API 与提供静态页面', { timeout: 15000 }
     for (const [path, method] of [
       ['/demo/private.html', 'GET'],
       ['/demo/report.html', 'POST'],
-      ['/', 'GET'],
     ]) {
       const response = await request(path, { method });
-      assert.equal(response.status, 401, path);
+      assert.equal(response.status, 404, path);
       await response.arrayBuffer();
     }
   });
 
-  await t.test('已认证页面仍可回退到工作台首页', async () => {
-    const response = await request('/workspace-preview', { authenticated: true });
-    assert.equal(response.status, 200);
-    assert.match(response.headers.get('content-type') ?? '', /^text\/html\b/);
-    assert.match(await response.text(), /QuantForge 工作台/);
+  await t.test('工作台首页和页面回退无需登录', async () => {
+    for (const path of ['/', '/workspace-preview']) {
+      const response = await request(path);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('www-authenticate'), null);
+      assert.match(response.headers.get('content-type') ?? '', /^text\/html\b/);
+      assert.match(await response.text(), /QuantForge 工作台/);
+    }
   });
 });
