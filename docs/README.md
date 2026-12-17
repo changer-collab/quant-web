@@ -7,15 +7,15 @@
 | 场景                      | 先读文档                                                                                                                 | 说明                                                                             |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | 策略分类产品目标          | [strategy-class-design](./specs/2026-06-28-strategy-class-design.md) | 产品分类、配置、Preview、Task、Diagnostics 的目标基准（核心已落地）。                          |
-| 项目优先级                | [roadmap](./roadmap.md)                                                                                                  | 当前待实施事项与历史完成计划。                                                   |
-| 链条完整性状态            | [pipeline audit](./audits/pipeline-audit-2026-06-28.md)                                                                         | 研究链条缺陷审计，路线图优先级的依据。                                           |
+| 项目优先级                | [roadmap](./roadmap.md)                                                                                                  | 当前交付顺序、验收条件和历史研发记录。                                           |
+| 历史链条审计              | [pipeline audit](./audits/pipeline-audit-2026-06-28.md)                                                                   | 2026 年 6 月研究链条缺陷审计。                                                   |
 | 本地环境与故障排除        | [dev workflow](./dev-workflow.md)                                                                                        | 环境要求、Python 包安装、Windows 故障排除、CI 流水线。                           |
 | 变更历史                  | [CHANGELOG](../CHANGELOG.md)                                                                                              | 项目重要变更记录（临时记录在 `.trae/changelog-pending.md`，commit 时整理入库）。 |
 | 项目记忆                  | `c:\Users\37588\.trae-cn\memory\projects\-d-quant-web\project_memory.md`                                                  | 项目硬约束、架构边界、已知陷阱、断点状态（AI 会话间记忆，不入库）。              |
 
 ## 策略分类主线文档关系
 
-策略分类后端契约整合核心已落地（canonical 分类 / ConfigSnapshot / Preview / Task payload / ResultProcessor 注册表），剩余前端残留见 [roadmap](./roadmap.md) 待实施 #3。
+策略分类后端契约整合核心已落地（canonical 分类 / ConfigSnapshot / Preview / Task payload / ResultProcessor 注册表）。当时记录的前端遗留项见路线图的历史部分。 [项目路线图](./roadmap.md#历史路线图)
 
 | 文档                                                                                                                                             | 当前角色                                                          |
 | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |

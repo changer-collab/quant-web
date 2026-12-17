@@ -2,7 +2,7 @@
 
 > 按任务执行并记录验收结果。可用 subagent-driven-development 分派各项实现和复核。
 
-**目标**是让用户查清行情覆盖、就地恢复失败的读取，并使用已通过预检的输入完成回测和核对报告。三个阶段按数据中心、加载恢复、工作台与报告明细的顺序交付。 [已批准的设计](../specs/2026-12-16-frontend-optimization-design.md)
+**目标**是让用户查清行情覆盖、就地恢复失败的读取，并使用已通过预检的输入完成回测和核对报告。按任务 1 → 2 → 4 → 3 → 5 交付，优先打通覆盖查询和工作台预检。 [前端设计](../specs/2026-12-16-frontend-optimization-design.md) · [项目路线图](../../roadmap.md)
 
 **实现边界**为 `apps/web`。通过现有 React 状态、TypeScript API 客户端、CSS Modules 和中英文案实现。验收使用 A 股日线、单标的、非 AI 的 `dual_ma`。数据从 QuantForge 已有接口读取，AiStock 提供上游行情。应用使用真实数据，测试可构造接口响应和乱序请求。
 
@@ -55,12 +55,13 @@
 - [ ] 按当前预检 ID 加载正式图表，失败后提供只请求 `fetchRunPreview(id)` 的重试。草稿图继续单独查询近期行情并显示真实空态。任何运行参数、标的、日期、基准、费用或资金变化都使旧预检和正式图表失效。各阶段仅接受当前输入版本的响应。
 - [ ] 增加两项回归，覆盖覆盖摘要失败但预检成功可运行，以及改参后旧预检或图表响应晚到。运行 `npm test -- tests/run-history.test.tsx tests/workspace-page.test.tsx`。通过后提交 `fix(web): decouple run preparation and preview`。
 
-### 任务 5　用表格读取持久化委托和成交
+### 任务 5　整理报告摘要、交易明细和研究入口
 
-改动 `apps/web/src/components/persisted-report.tsx`、`apps/web/src/styles/run.module.css`、`apps/web/src/data/{zh,en}.ts` 和 `apps/web/tests/run-history.test.tsx`。
+改动 `apps/web/src/components/{persisted-report,run-workspace}.tsx`、`apps/web/src/styles/run.module.css`、`apps/web/src/data/{zh,en}.ts` 和 `apps/web/tests/run-history.test.tsx`。
 
 - [ ] 构造一笔包含 `orderId` 的真实结构成交、对应委托、被拒委托和到期委托。另测 `[]`、仅含 `tradeStats` 的旧报告、字段缺失和费用或成交量为零。断言委托和成交表头、关联 ID、零值、空态和历史缺失文案。实现前运行 `npm test -- tests/run-history.test.tsx` 复现。
 - [ ] 委托表读取 `id/submittedDate/attemptDate/side/quantity/filledQty/status/reason`，成交表读取 `date/side/price/quantity/commission/stampTax/totalFees/orderId`。空数组显示本次无记录，历史字段缺失显示未保存明细。部分无效字段采用缺失标识，原有汇总仍可查看。用局部容器支持窄屏横向滚动。
+- [ ] 在摘要展示已有的累计收益、年化收益、基准收益、最大回撤、成交次数和费用。使用现有研究路由按策略筛选研究记录。完成态突出「查看回测报告」，并验证任务详情仍能查看运行进度和失败原因。
 - [ ] 运行 `npm test -- tests/run-history.test.tsx tests/report.test.tsx`，通过后提交 `feat(web): show order and trade rows in persisted reports`。
 
 以 `trade.orderId` 对应 `order.id` 核对关联。委托提交日、成交尝试日和实际成交日使用各自的字段。 [明细的生成位置](../../../packages/backtest-engine/quantforge_backtest/research.py)
@@ -69,4 +70,4 @@
 
 - [ ] 在 `apps/web` 执行 `npm test`、`npm run build`、`npm list --depth=0`。检查改动文件的 Prettier 和 `git diff --check`。
 - [ ] 在桌面和窄屏复测数据中心、回测记录、研究沉淀、任务中心、工作台和私有报告。使用 `600519.SH`、`000300.SH`、`2026-10-01` 至 `2026-12-15` 核对 49 个已记录交易日及零行情、基准缺口。对照真实报告核对界面上的成交数量、价格、费用和关联委托。
-- [ ] 本地验证后通过 GitHub PR 评审合并。由合并提交构建并发布内测前端，复测公开演示和受邀工作台的访问入口，再重复浏览器验收。
+- [ ] 本地验证后通过 GitHub PR 评审合并。由合并提交构建并发布前端，复测公开演示和免登录工作台的访问入口，再重复浏览器验收。
