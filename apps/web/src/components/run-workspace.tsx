@@ -291,7 +291,6 @@ type PreflightState =
   | { status: 'idle' }
   | { status: 'checking' }
   | { status: 'ready' }
-  | { status: 'conflict'; error: unknown }
   | { status: 'failed'; error: unknown };
 
 type CoverageState =
@@ -450,6 +449,7 @@ export function RunWorkspace({
   const [latestState, setLatestState] = useState<LatestConfigState>({ status: 'idle' });
   const [prepared, setPrepared] = useState<PreparedRun | null>(null);
   const [preflightState, setPreflightState] = useState<PreflightState>({ status: 'idle' });
+  const [preflightConflict, setPreflightConflict] = useState<unknown | null>(null);
   const [coverageState, setCoverageState] = useState<CoverageState>({ status: 'idle' });
   const [formalChart, setFormalChart] = useState<PreviewState>({ status: 'idle' });
   const [draftChart, setDraftChart] = useState<PreviewState>({ status: 'idle' });
@@ -659,7 +659,14 @@ export function RunWorkspace({
   }
 
   async function handlePreflight() {
-    if (needsSave || !savedConfig?.hash || preflightState.status === 'checking') return;
+    if (
+      needsSave ||
+      !savedConfig?.hash ||
+      preflightState.status === 'checking' ||
+      saveState.status === 'conflict' ||
+      preflightConflict !== null
+    )
+      return;
     resetPreflightStages();
     const requestVersion = version.current;
     setPreflightState({ status: 'checking' });
@@ -686,7 +693,8 @@ export function RunWorkspace({
       setPrepared(null);
       if (isPreflightConfigConflict(error)) {
         setLatestState({ status: 'idle' });
-        setPreflightState({ status: 'conflict', error });
+        setPreflightState({ status: 'idle' });
+        setPreflightConflict(error);
       } else {
         setPreflightState({ status: 'failed', error });
       }
@@ -730,6 +738,7 @@ export function RunWorkspace({
         params: result.configSnapshot.params,
       };
       setSavedConfig(nextSaved);
+      setPreflightConflict(null);
       if (requestParamsRevision !== paramsRevision.current) {
         setSaveState((prev) => (prev.status === 'saving' ? { status: 'idle' } : prev));
         return;
@@ -757,7 +766,8 @@ export function RunWorkspace({
 
   async function handleLoadLatest() {
     if (latestState.status === 'loading') return;
-    const reloadSource = preflightState.status === 'conflict' ? 'preflight' : 'save';
+    const reloadSource =
+      saveState.status === 'conflict' ? 'save' : preflightConflict !== null ? 'preflight' : 'save';
     const seq = ++latestSeq.current;
     latestController.current?.abort();
     const controller = new AbortController();
@@ -776,6 +786,7 @@ export function RunWorkspace({
       setSaveState({ status: 'reloaded' });
       setReloadedFor(reloadSource);
       setLatestState({ status: 'idle' });
+      setPreflightConflict(null);
       resetPreflightStages();
       clearDraftChart();
     } catch (error) {
@@ -787,11 +798,7 @@ export function RunWorkspace({
 
   const configError = configState.status === 'error' ? configState.error : null;
   const conflictKind =
-    saveState.status === 'conflict'
-      ? 'save'
-      : preflightState.status === 'conflict'
-        ? 'preflight'
-        : null;
+    saveState.status === 'conflict' ? 'save' : preflightConflict !== null ? 'preflight' : null;
 
   return (
     <>
@@ -912,7 +919,8 @@ export function RunWorkspace({
                     preflightState.status === 'checking' ||
                     needsSave ||
                     saveState.status === 'saving' ||
-                    latestState.status === 'loading'
+                    latestState.status === 'loading' ||
+                    conflictKind !== null
                   }
                 >
                   {c.preflight}

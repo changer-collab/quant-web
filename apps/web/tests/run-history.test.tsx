@@ -1451,7 +1451,7 @@ it('recovers from a preflight config hash conflict by loading latest config befo
   expect(screen.getByLabelText('起始日期')).toHaveValue('2024-01-01');
   expect(screen.getByLabelText('结束日期')).toHaveValue('2024-01-10');
   expect(screen.getByLabelText('短均线周期')).toHaveValue(5);
-  expect(screen.getByRole('button', { name: '预检' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: '预检' })).toBeDisabled();
 
   fireEvent.click(screen.getByRole('button', { name: '读取最新配置' }));
   await waitFor(() => expect(screen.getByLabelText('短均线周期')).toHaveValue(12));
@@ -1478,6 +1478,70 @@ it('recovers from a preflight config hash conflict by loading latest config befo
   await waitFor(() => expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled());
 });
 
+it('keeps unresolved preflight conflict after editing run conditions and re-preflights with new date and latest hash', async () => {
+  vi.mocked(fetchStrategyConfig)
+    .mockResolvedValueOnce(configRecord({ short_period: 5, long_period: 20 }, 'hash-1', true))
+    .mockResolvedValueOnce(
+      configRecord({ short_period: 12, long_period: 30 }, 'latest-hash', true)
+    );
+  vi.mocked(preflightRun)
+    .mockResolvedValueOnce(prepared())
+    .mockRejectedValueOnce(
+      new ApiError(409, 'Config hash conflict', {
+        code: 'CONFIG_HASH_CONFLICT',
+        message: '配置已更新，请刷新',
+        issues: [{ code: 'CONFIG_HASH_CONFLICT', message: '配置已更新，请刷新' }],
+      })
+    )
+    .mockResolvedValueOnce(prepared({ runInputId: 'run-input-2', snapshotId: 'snap-2' }));
+  await renderWorkspace();
+  fillRunInputs('2024-01-10');
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  await screen.findByText(/snap-1/);
+  await waitFor(() => expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled());
+
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('策略配置已在其他窗口更新');
+
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
+
+  expect(screen.getByRole('alert')).toHaveTextContent('策略配置已在其他窗口更新');
+  const recovery = screen.getByRole('button', { name: '读取最新配置' });
+  expect(recovery).toBeEnabled();
+  expect(screen.getByLabelText('结束日期')).toHaveValue('2024-01-11');
+  expect(screen.queryByText('配置已保存')).toBeNull();
+  expect(screen.queryByText(/snap-1/)).toBeNull();
+  const preflight = screen.getByRole('button', { name: '预检' });
+  expect(preflight).toBeDisabled();
+  fireEvent.submit(preflight.closest('form')!);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(preflightRun).toHaveBeenCalledTimes(2);
+
+  fireEvent.click(recovery);
+  await waitFor(() => expect(screen.getByLabelText('短均线周期')).toHaveValue(12));
+  expect(screen.getByLabelText('结束日期')).toHaveValue('2024-01-11');
+  expect(await screen.findByText('已读取最新配置，请确认后重新预检。')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('button', { name: '预检' })).toBeEnabled();
+  expect(preflightRun).toHaveBeenCalledTimes(2);
+
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  await screen.findByText(/snap-2/);
+  expect(preflightRun).toHaveBeenCalledTimes(3);
+  expect(vi.mocked(preflightRun).mock.calls[2][0]).toEqual(
+    expect.objectContaining({
+      configHash: 'latest-hash',
+      symbol: '600519.SH',
+      benchmark: '000300.SH',
+      startDate: '2024-01-01',
+      endDate: '2024-01-11',
+    })
+  );
+  await waitFor(() => expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled());
+});
+
 it('keeps preflight conflict recoverable when loading latest config fails', async () => {
   vi.mocked(fetchStrategyConfig)
     .mockResolvedValueOnce(configRecord({ short_period: 5, long_period: 20 }, 'hash-1', true))
@@ -1499,21 +1563,27 @@ it('keeps preflight conflict recoverable when loading latest config fails', asyn
   expect(await screen.findByRole('alert')).toHaveTextContent(
     '策略配置已在其他窗口更新，请读取最新配置并确认后重新预检。'
   );
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
+  expect(screen.getByRole('alert')).toHaveTextContent('策略配置已在其他窗口更新');
+  expect(screen.getByLabelText('结束日期')).toHaveValue('2024-01-11');
+  expect(screen.getByRole('button', { name: '预检' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: '读取最新配置' }));
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('读取最新配置失败'));
   const conflictAlert = screen.getByRole('alert');
   expect(conflictAlert).toHaveTextContent('策略配置已在其他窗口更新');
   expect(conflictAlert).toHaveTextContent('服务端请求失败，请稍后重试。');
-  expect(screen.getByLabelText('结束日期')).toHaveValue('2024-01-10');
+  expect(screen.getByLabelText('结束日期')).toHaveValue('2024-01-11');
+  expect(screen.getByRole('button', { name: '预检' })).toBeDisabled();
   const retryLatest = screen.getByRole('button', { name: '读取最新配置' });
   expect(retryLatest).toBeEnabled();
   fireEvent.click(retryLatest);
   await waitFor(() => expect(screen.getByLabelText('短均线周期')).toHaveValue(12));
+  expect(screen.getByLabelText('结束日期')).toHaveValue('2024-01-11');
   expect(await screen.findByText('已读取最新配置，请确认后重新预检。')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '预检' }));
   await screen.findByText(/snap-1/);
   expect(vi.mocked(preflightRun).mock.calls.at(-1)?.[0]).toEqual(
-    expect.objectContaining({ configHash: 'latest-hash', endDate: '2024-01-10' })
+    expect.objectContaining({ configHash: 'latest-hash', endDate: '2024-01-11' })
   );
 });
 
@@ -1551,6 +1621,11 @@ it('preserves edited params on conflict and reloads latest config before saving 
   expect(conflictAlert).toHaveTextContent('配置已被其他修改更新');
   expect(screen.getByRole('button', { name: '读取最新配置' })).toBeEnabled();
   expect(shortPeriod).toHaveValue(9);
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
+  expect(screen.getByRole('alert')).toHaveTextContent('配置已被其他修改更新');
+  expect(screen.getByRole('button', { name: '读取最新配置' })).toBeEnabled();
+  expect(screen.getByLabelText('结束日期')).toHaveValue('2024-01-11');
+  expect(screen.getByRole('button', { name: '预检' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: '读取最新配置' }));
   await waitFor(() => expect(shortPeriod).toHaveValue(12));
   expect(fetchStrategyConfig).toHaveBeenCalledTimes(2);
