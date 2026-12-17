@@ -511,6 +511,39 @@ it('does not overwrite newer edits or mark them saved when a save response arriv
   await waitFor(() => expect(screen.getByRole('button', { name: '保存配置' })).toBeEnabled());
 });
 
+it('adopts normalized response params when only run conditions change during save', async () => {
+  const saveRequest = deferred<Awaited<ReturnType<typeof saveStrategyConfig>>>();
+  vi.mocked(saveStrategyConfig).mockImplementationOnce(() => saveRequest.promise);
+  vi.mocked(preflightRun).mockResolvedValue(prepared());
+  await renderWorkspace();
+  fillRunInputs();
+  const shortPeriod = screen.getByLabelText('短均线周期');
+  fireEvent.change(shortPeriod, { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+  expect(await screen.findByText('保存中…')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
+  await act(async () => {
+    saveRequest.resolve({
+      saved: true,
+      configSnapshot: {
+        strategy: 'dual_ma',
+        hash: 'hash-normalized',
+        params: { short_period: 8, long_period: 20 },
+      },
+    });
+    await Promise.resolve();
+  });
+  expect(await screen.findByText('配置已保存')).toBeInTheDocument();
+  expect(shortPeriod).toHaveValue(8);
+  expect(screen.queryByText('请先保存配置')).toBeNull();
+  expect(screen.getByRole('button', { name: '预检' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  expect(await screen.findByText(/snap-1/)).toBeInTheDocument();
+  expect(preflightRun).toHaveBeenCalledWith(
+    expect.objectContaining({ configHash: 'hash-normalized', endDate: '2024-01-11' })
+  );
+});
+
 it('preserves edits and shows the save failure prefix on non-conflict errors', async () => {
   vi.mocked(saveStrategyConfig)
     .mockRejectedValueOnce(new ApiError(500, 'server down', { message: 'server down' }))
@@ -734,6 +767,28 @@ it('ignores a late formal chart response after the run input changes', async () 
     newChart.resolve(previewResponse('new-chart'));
   });
   await waitFor(() => expect(screen.queryByText('图表加载中…')).toBeNull());
+  expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled();
+});
+
+it('keeps draft preview independent when preflight starts while draft is in flight', async () => {
+  const draftRequest = deferred<PreviewResponse>();
+  vi.mocked(fetchPreview).mockImplementationOnce(() => draftRequest.promise);
+  vi.mocked(preflightRun).mockResolvedValue(prepared());
+  await renderWorkspace();
+  fillRunInputs();
+  fireEvent.click(screen.getByRole('button', { name: '草稿预览' }));
+  expect(await screen.findByText('草稿行情加载中…')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '草稿预览' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: '预检' }));
+  expect(await screen.findByText(/snap-1/)).toBeInTheDocument();
+  await act(async () => {
+    draftRequest.resolve(previewResponse('draft-ready'));
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(screen.queryByText('草稿行情加载中…')).toBeNull());
+  expect(screen.getByText('当前标的暂无近期行情数据')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '草稿预览' })).toBeEnabled();
+  expect(screen.getByText(/snap-1/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '开始回测' })).toBeEnabled();
 });
 

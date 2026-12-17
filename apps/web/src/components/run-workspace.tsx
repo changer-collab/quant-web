@@ -394,6 +394,7 @@ export function RunWorkspace({
   const draftSeq = useRef(0);
   const saveSeq = useRef(0);
   const latestSeq = useRef(0);
+  const paramsRevision = useRef(0);
   const coverageController = useRef<AbortController | null>(null);
   const chartController = useRef<AbortController | null>(null);
   const draftController = useRef<AbortController | null>(null);
@@ -563,7 +564,6 @@ export function RunWorkspace({
   async function handleDraftPreview() {
     if (!draft.symbol) return;
     const seq = ++draftSeq.current;
-    const requestVersion = version.current;
     draftController.current?.abort();
     const controller = new AbortController();
     draftController.current = controller;
@@ -580,11 +580,11 @@ export function RunWorkspace({
         controller.signal
       );
       if (draftController.current === controller) draftController.current = null;
-      if (seq !== draftSeq.current || requestVersion !== version.current) return;
+      if (seq !== draftSeq.current) return;
       setDraftChart({ status: 'ready', data });
     } catch (error) {
       if (draftController.current === controller) draftController.current = null;
-      if (seq !== draftSeq.current || requestVersion !== version.current) return;
+      if (seq !== draftSeq.current) return;
       setDraftChart({ status: 'error', error });
     }
   }
@@ -623,6 +623,7 @@ export function RunWorkspace({
     if (saveState.status === 'saving' || latestState.status === 'loading') return;
     const seq = ++saveSeq.current;
     const requestVersion = version.current;
+    const requestParamsRevision = paramsRevision.current;
     const values = effectiveParams(strategy, params, savedConfig?.params);
     const expectedHash = savedConfig?.hash;
     cancelLatest();
@@ -654,17 +655,19 @@ export function RunWorkspace({
         params: result.configSnapshot.params,
       };
       setSavedConfig(nextSaved);
-      if (requestVersion !== version.current) {
+      if (requestParamsRevision !== paramsRevision.current) {
         setSaveState((prev) => (prev.status === 'saving' ? { status: 'idle' } : prev));
         return;
       }
       setParams({});
       setSaveState({ status: 'saved' });
-      resetPreflightStages();
-      clearDraftChart();
+      if (requestVersion === version.current) {
+        resetPreflightStages();
+        clearDraftChart();
+      }
     } catch (error) {
       if (seq !== saveSeq.current) return;
-      if (requestVersion !== version.current) {
+      if (requestParamsRevision !== paramsRevision.current) {
         setSaveState((prev) => (prev.status === 'saving' ? { status: 'idle' } : prev));
         return;
       }
@@ -755,6 +758,7 @@ export function RunWorkspace({
                       value={paramInputValue(p, params, savedConfig?.params)}
                       onChange={(e) => {
                         markInputsChanged();
+                        paramsRevision.current += 1;
                         setParams({ ...params, [p.name]: Number(e.target.value) });
                       }}
                     />
