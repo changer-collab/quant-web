@@ -149,6 +149,8 @@ it('blocks failed preflight and invalidates a prepared input when a date changes
   expect(screen.getByText('开始回测')).toBeDisabled();
   fireEvent.submit(check.closest('form')!);
   await waitFor(() => expect(screen.getByText('开始回测')).toBeEnabled());
+  expect(screen.getByText('已覆盖')).toBeInTheDocument();
+  expect(screen.queryByText('covered')).toBeNull();
   fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2024-01-11' } });
   expect(screen.getByText('开始回测')).toBeDisabled();
   vi.unstubAllGlobals();

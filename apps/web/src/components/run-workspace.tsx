@@ -6,6 +6,7 @@ import {
   fetchRunPreview,
   preflightRun,
   type PreparedRun,
+  type ResearchCoverageStatus,
 } from '../api/runs';
 import { fetchStrategyConfig, saveStrategyConfig } from '../api/strategies-config';
 import { ApiError } from '../api/client';
@@ -216,8 +217,13 @@ export function RunWorkspace({
   const [draft, setDraft] = useState(defaults);
   const [prepared, setPrepared] = useState<PreparedRun>();
   const [preview, setPreview] = useState<PreviewResponse>();
-  const [coverage, setCoverage] = useState<string>();
+  const [coverage, setCoverage] = useState<ResearchCoverageStatus>();
   const [error, setError] = useState('');
+  const coverageLabels: Record<ResearchCoverageStatus, string> = {
+    covered: ui.release.covered,
+    incomplete: ui.release.incompleteCoverage,
+    unavailable: ui.release.unavailable,
+  };
   const [checking, setChecking] = useState(false);
   const version = useRef(0);
   function invalidate() {
@@ -380,7 +386,7 @@ export function RunWorkspace({
               >
                 {c.start}
               </button>
-              {coverage}
+              {coverage && coverageLabels[coverage]}
             </div>
           </form>
         )}

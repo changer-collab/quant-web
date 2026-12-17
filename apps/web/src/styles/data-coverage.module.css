@@ -187,30 +187,6 @@
   gap: var(--space-md);
 }
 
-.button {
-  padding: 8px 14px;
-  border: 1px solid var(--green);
-  border-radius: var(--radius-md);
-  background: rgba(77, 240, 160, 0.12);
-  color: var(--green);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    transform 0.12s;
-}
-
-.button:hover {
-  background: rgba(77, 240, 160, 0.2);
-  transform: var(--hover-lift-sm);
-}
-
-.button:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
 .error,
 .notice,
 .errorBlock {
@@ -332,6 +308,22 @@
   color: var(--muted);
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
+}
+
+.more {
+  margin-top: var(--space-xs);
+}
+
+.more summary {
+  color: var(--cyan);
+  cursor: pointer;
+  font-size: var(--text-xs);
+}
+
+.more span {
+  display: block;
+  margin-top: var(--space-xs);
+  color: var(--muted);
 }
 
 .sectionTitle {

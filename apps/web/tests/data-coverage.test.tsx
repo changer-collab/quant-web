@@ -42,7 +42,7 @@ function coverageResponse(overrides: Partial<ResearchCoverage> = {}): ResearchCo
     },
     lastSync: {
       status: 'success',
-      attemptedAt: Date.UTC(2026, 11, 15, 8, 0, 0),
+      attemptedAt: new Date(2026, 11, 15, 8, 0, 0).getTime(),
       lastCommittedDate: '2026-12-15',
       failedDate: null,
       errorCode: null,
@@ -95,8 +95,8 @@ function submitQuery() {
   fireEvent.click(screen.getByRole('button', { name: '查询覆盖' }));
 }
 
-function metric(label: string): Element {
-  const node = screen.getByText(label).closest('div');
+function metric(label: string): HTMLElement {
+  const node = screen.getByText(label).closest<HTMLElement>('div');
   if (!node) throw new Error(`missing metric container for ${label}`);
   return node;
 }
@@ -177,7 +177,7 @@ describe('DataCoveragePanel', () => {
     expect(metric('缺少交易日历的年份')).toHaveTextContent('0 年');
     expect(screen.getByText('aistock')).toBeInTheDocument();
     expect(screen.getByText('同步成功')).toBeInTheDocument();
-    expect(metric('尝试时间')).toHaveTextContent('2026-12-15T08:00:00.000Z');
+    expect(metric('尝试时间')).toHaveTextContent('2026-12-15 08:00');
     expect(metric('最后入库日期')).toHaveTextContent('2026-12-15');
   });
 
@@ -308,7 +308,7 @@ describe('DataCoveragePanel', () => {
           },
           lastSync: {
             status: 'failed',
-            attemptedAt: Date.UTC(2026, 11, 15, 9, 30, 0),
+            attemptedAt: new Date(2026, 11, 15, 9, 30, 0).getTime(),
             lastCommittedDate: '2026-12-12',
             failedDate: '2026-12-14',
             errorCode: 'AISTOCK_TIMEOUT',
@@ -334,7 +334,7 @@ describe('DataCoveragePanel', () => {
     expect(metric('缺少交易日历的年份')).toHaveTextContent('2025, 2024');
 
     expect(screen.getByText('同步失败')).toBeInTheDocument();
-    expect(metric('尝试时间')).toHaveTextContent('2026-12-15T09:30:00.000Z');
+    expect(metric('尝试时间')).toHaveTextContent('2026-12-15 09:30');
     expect(metric('最后入库日期')).toHaveTextContent('2026-12-12');
     expect(metric('失败日期')).toHaveTextContent('2026-12-14');
     expect(metric('错误码')).toHaveTextContent('AISTOCK_TIMEOUT');
@@ -404,6 +404,11 @@ describe('DataCoveragePanel', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       '请填写标的、基准、开始日期和结束日期。'
     );
+    expect(screen.getByLabelText('基准')).toHaveAttribute(
+      'aria-describedby',
+      'data-coverage-validation'
+    );
+    expect(screen.getByLabelText('基准')).toHaveAttribute('aria-invalid', 'true');
 
     await fillQuery({ start: '2026-12-15', end: '2026-10-01' });
     submitQuery();
@@ -412,6 +417,197 @@ describe('DataCoveragePanel', () => {
       String(input).includes('/api/data/research-coverage')
     );
     expect(coverageCalls).toHaveLength(0);
+  });
+
+  it('rejects malformed benchmark codes before querying', async () => {
+    const fetchMock = installFetch(() => jsonResponse(coverageResponse()));
+    render(<DataCoveragePanel ui={ui} />);
+
+    await fillQuery({
+      symbol: '600519.SH',
+      benchmark: '000300.SSE',
+      start: '2026-10-01',
+      end: '2026-12-15',
+    });
+    submitQuery();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '基准代码格式无效，应为 6 位代码加 .SH、.SZ 或 .BJ。'
+    );
+    const coverageCalls = fetchMock.mock.calls.filter(([input]) =>
+      String(input).includes('/api/data/research-coverage')
+    );
+    expect(coverageCalls).toHaveLength(0);
+  });
+
+  it('clears failed queries when conditions change and submits the new conditions', async () => {
+    const seen: URL[] = [];
+    let calls = 0;
+    installFetch((url) => {
+      seen.push(url);
+      calls += 1;
+      return calls === 1
+        ? jsonResponse({ error: 'FAILED' }, 500)
+        : jsonResponse(coverageResponse({ requested: { start: '2026-10-01', end: '2026-12-16' } }));
+    });
+    render(<DataCoveragePanel ui={ui} />);
+
+    await fillQuery({ symbol: '600519.SH', start: '2026-10-01', end: '2026-12-15' });
+    submitQuery();
+    expect(await screen.findByText('覆盖查询失败，请稍后重试。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试查询' })).toBeInTheDocument();
+
+    await fillQuery({ end: '2026-12-16' });
+    expect(screen.queryByText('覆盖查询失败，请稍后重试。')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重试查询' })).not.toBeInTheDocument();
+    expect(screen.getByText('条件已修改，请重新查询。')).toBeInTheDocument();
+
+    submitQuery();
+    expect(await screen.findByText('已覆盖')).toBeInTheDocument();
+    expect(seen).toHaveLength(2);
+    expect(new URLSearchParams(seen[1].search).get('end')).toBe('2026-12-16');
+  });
+
+  it('shows a non-retryable message for 400 validation responses', async () => {
+    let calls = 0;
+    installFetch(() => {
+      calls += 1;
+      return jsonResponse({ error: 'INVALID_QUERY' }, 400);
+    });
+    render(<DataCoveragePanel ui={ui} />);
+
+    await fillQuery({ symbol: '600519.SH', start: '2026-10-01', end: '2026-12-15' });
+    submitQuery();
+    expect(
+      await screen.findByText('查询条件无效，请检查标的、基准和日期。')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('覆盖查询失败，请稍后重试。')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重试查询' })).not.toBeInTheDocument();
+    expect(calls).toBe(1);
+  });
+
+  it('disables duplicate submission while loading and announces loading status', async () => {
+    const pending = deferred<Response>();
+    let calls = 0;
+    installFetch(() => {
+      calls += 1;
+      return pending.promise;
+    });
+    render(<DataCoveragePanel ui={ui} />);
+
+    await fillQuery({ symbol: '600519.SH', start: '2026-10-01', end: '2026-12-15' });
+    const queryButton = screen.getByRole('button', { name: '查询覆盖' });
+    submitQuery();
+    await waitFor(() => expect(calls).toBe(1));
+    expect(queryButton).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('加载中…');
+
+    await act(async () => {
+      pending.resolve(jsonResponse(coverageResponse()));
+    });
+    expect(await screen.findByText('已覆盖')).toBeInTheDocument();
+    expect(queryButton).toBeEnabled();
+  });
+
+  it('collapses long gap lists after the first five entries', async () => {
+    const base = coverageResponse();
+    installFetch(() =>
+      jsonResponse(
+        coverageResponse({
+          status: 'incomplete',
+          actual: {
+            ...base.actual,
+            missingDates: [
+              '2026-10-08',
+              '2026-10-09',
+              '2026-10-10',
+              '2026-10-11',
+              '2026-10-12',
+              '2026-10-13',
+              '2026-10-14',
+            ],
+            unknownYears: [2025, 2024, 2023, 2022, 2021, 2020, 2019],
+          },
+        })
+      )
+    );
+    render(<DataCoveragePanel ui={ui} />);
+
+    await fillQuery({ symbol: '600519.SH', start: '2026-10-01', end: '2026-12-15' });
+    submitQuery();
+    expect(await screen.findByText('覆盖不全')).toBeInTheDocument();
+    const dates = metric('行情状态未知日期');
+    expect(dates).toHaveTextContent('2026-10-08, 2026-10-09, 2026-10-10, 2026-10-11, 2026-10-12');
+    expect(within(dates).getByText('其余 2 项')).toBeInTheDocument();
+    expect(dates.querySelectorAll('details')).toHaveLength(1);
+    const years = metric('缺少交易日历的年份');
+    expect(years).toHaveTextContent('2025, 2024, 2023, 2022, 2021');
+    expect(within(years).getByText('其余 2 项')).toBeInTheDocument();
+  });
+
+  it('falls back to a placeholder for invalid sync timestamps', async () => {
+    const base = coverageResponse();
+    installFetch(() =>
+      jsonResponse(
+        coverageResponse({
+          lastSync: {
+            status: 'success',
+            attemptedAt: null as unknown as number,
+            lastCommittedDate: null,
+            failedDate: null,
+            errorCode: null,
+          },
+          actual: base.actual,
+        })
+      )
+    );
+    render(<DataCoveragePanel ui={ui} />);
+
+    await fillQuery({ symbol: '600519.SH', start: '2026-10-01', end: '2026-12-15' });
+    submitQuery();
+    expect(await screen.findByText('已覆盖')).toBeInTheDocument();
+    expect(metric('尝试时间')).toHaveTextContent('—');
+  });
+
+  it('ignores a late success response after unmount without errors', async () => {
+    const pending = deferred<Response>();
+    let calls = 0;
+    installFetch(() => {
+      calls += 1;
+      return pending.promise;
+    });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const view = render(<DataCoveragePanel ui={ui} />);
+
+    await fillQuery({ symbol: '600519.SH', start: '2026-10-01', end: '2026-12-15' });
+    submitQuery();
+    await waitFor(() => expect(calls).toBe(1));
+    view.unmount();
+    await act(async () => {
+      pending.resolve(jsonResponse(coverageResponse()));
+    });
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it('ignores a late failed response after unmount without errors', async () => {
+    const pending = deferred<Response>();
+    let calls = 0;
+    installFetch(() => {
+      calls += 1;
+      return pending.promise;
+    });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const view = render(<DataCoveragePanel ui={ui} />);
+
+    await fillQuery({ symbol: '600519.SH', start: '2026-10-01', end: '2026-12-15' });
+    submitQuery();
+    await waitFor(() => expect(calls).toBe(1));
+    view.unmount();
+    await act(async () => {
+      pending.resolve(jsonResponse({ error: 'FAILED' }, 500));
+    });
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 
   it('shows a distinct empty state when no daily research instruments exist', async () => {

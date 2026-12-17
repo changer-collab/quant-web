@@ -1,5 +1,6 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { UiCopy } from '../appData';
+import { ApiError } from '../api/client';
 import {
   fetchInstruments,
   fetchResearchCoverage,
@@ -7,7 +8,31 @@ import {
   type ResearchCoverageQuery,
 } from '../api/runs';
 import { useApi } from '../hooks/useApi';
+import buttons from '../styles/buttons.module.css';
 import s from '../styles/data-coverage.module.css';
+
+const MAX_GAP_ITEMS = 5;
+const VALIDATION_ID = 'data-coverage-validation';
+const BENCHMARK_PATTERN = /^\d{6}\.(SH|SZ|BJ)$/;
+
+function isValidIsoDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+function formatAttemptedAt(value: number | null | undefined) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 function Metric({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -22,15 +47,29 @@ function GapValue({
   count,
   unit,
   values,
+  moreLabel,
 }: {
   count: number;
   unit: string;
   values: Array<string | number>;
+  moreLabel: string;
 }) {
+  const visible = values.slice(0, MAX_GAP_ITEMS);
+  const hidden = values.slice(MAX_GAP_ITEMS);
   return (
     <>
       <strong>{count}</strong> {unit}
-      {values.length > 0 && <span className={s.dateList}>{values.join(', ')}</span>}
+      {values.length > 0 && (
+        <div className={s.dateList}>
+          {visible.join(', ')}
+          {hidden.length > 0 && (
+            <details className={s.more}>
+              <summary>{moreLabel.replace('{count}', String(hidden.length))}</summary>
+              <span>{hidden.join(', ')}</span>
+            </details>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -46,7 +85,7 @@ function SyncDetails({ sync, ui }: { sync: ResearchCoverage['lastSync']; ui: UiC
           {failed ? fields.syncFailed : fields.syncSuccess}
         </span>
       </Metric>
-      <Metric label={fields.attemptedAt}>{new Date(sync.attemptedAt).toISOString()}</Metric>
+      <Metric label={fields.attemptedAt}>{formatAttemptedAt(sync.attemptedAt)}</Metric>
       <Metric label={fields.lastCommittedDate}>{sync.lastCommittedDate ?? '—'}</Metric>
       {failed && (
         <>
@@ -110,6 +149,7 @@ function CoverageResult({ coverage, ui }: { coverage: ResearchCoverage; ui: UiCo
             count={actual.missingDates.length}
             unit={fields.daysUnit}
             values={actual.missingDates}
+            moreLabel={fields.moreItems}
           />
         </Metric>
         <Metric label={fields.missingBenchmarkDates}>
@@ -117,6 +157,7 @@ function CoverageResult({ coverage, ui }: { coverage: ResearchCoverage; ui: UiCo
             count={actual.missingBenchmarkDates.length}
             unit={fields.daysUnit}
             values={actual.missingBenchmarkDates}
+            moreLabel={fields.moreItems}
           />
         </Metric>
         <Metric label={fields.unavailableDates}>
@@ -124,6 +165,7 @@ function CoverageResult({ coverage, ui }: { coverage: ResearchCoverage; ui: UiCo
             count={actual.unavailableDates.length}
             unit={fields.daysUnit}
             values={actual.unavailableDates}
+            moreLabel={fields.moreItems}
           />
         </Metric>
         <Metric label={fields.unknownYears}>
@@ -131,6 +173,7 @@ function CoverageResult({ coverage, ui }: { coverage: ResearchCoverage; ui: UiCo
             count={actual.unknownYears.length}
             unit={fields.yearsUnit}
             values={actual.unknownYears}
+            moreLabel={fields.moreItems}
           />
         </Metric>
       </dl>
@@ -151,7 +194,7 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
   const [submitted, setSubmitted] = useState<ResearchCoverageQuery>();
   const [result, setResult] = useState<ResearchCoverage>();
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<'retryable' | 'invalid' | null>(null);
   const [validation, setValidation] = useState<string>();
   const requestId = useRef(0);
   const fields = ui.release;
@@ -165,11 +208,23 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
       start !== submitted.start ||
       end !== submitted.end);
 
+  useEffect(
+    () => () => {
+      requestId.current += 1;
+    },
+    []
+  );
+
+  function clearFeedback() {
+    setValidation(undefined);
+    setFailure(null);
+  }
+
   async function runQuery(query: ResearchCoverageQuery) {
     const id = ++requestId.current;
     setSubmitted(query);
     setLoading(true);
-    setFailed(false);
+    setFailure(null);
     setResult(undefined);
     setValidation(undefined);
     try {
@@ -177,9 +232,9 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
       if (id !== requestId.current) return;
       setResult(data);
       setLoading(false);
-    } catch {
+    } catch (error) {
       if (id !== requestId.current) return;
-      setFailed(true);
+      setFailure(error instanceof ApiError && error.status === 400 ? 'invalid' : 'retryable');
       setLoading(false);
     }
   }
@@ -196,6 +251,14 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
       setValidation(fields.validationRequired);
       return;
     }
+    if (!BENCHMARK_PATTERN.test(query.benchmark)) {
+      setValidation(fields.invalidBenchmark);
+      return;
+    }
+    if (!isValidIsoDate(query.start) || !isValidIsoDate(query.end)) {
+      setValidation(fields.invalidDate);
+      return;
+    }
     if (query.start > query.end) {
       setValidation(fields.dateOrder);
       return;
@@ -203,11 +266,12 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
     void runQuery(query);
   }
 
+  const describedBy = validation ? VALIDATION_ID : undefined;
   return (
     <section className={s.panel}>
       <h3>{ui.dataCoverageTitle}</h3>
       {instruments.loading ? (
-        <p>{ui.navigation.loading}</p>
+        <p role="status">{ui.navigation.loading}</p>
       ) : instruments.error ? (
         <p role="alert">{ui.navigation.loadError}</p>
       ) : !dayInstruments.length ? (
@@ -221,9 +285,11 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
                 <select
                   value={symbol}
                   required
+                  aria-invalid={validation ? true : undefined}
+                  aria-describedby={describedBy}
                   onChange={(event) => {
                     setSymbol(event.target.value);
-                    setValidation(undefined);
+                    clearFeedback();
                   }}
                 >
                   <option value="">—</option>
@@ -241,9 +307,11 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
                 <input
                   value={benchmark}
                   required
+                  aria-invalid={validation ? true : undefined}
+                  aria-describedby={describedBy}
                   onChange={(event) => {
                     setBenchmark(event.target.value);
-                    setValidation(undefined);
+                    clearFeedback();
                   }}
                 />
               </label>
@@ -253,9 +321,11 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
                   type="date"
                   value={start}
                   required
+                  aria-invalid={validation ? true : undefined}
+                  aria-describedby={describedBy}
                   onChange={(event) => {
                     setStart(event.target.value);
-                    setValidation(undefined);
+                    clearFeedback();
                   }}
                 />
               </label>
@@ -265,19 +335,21 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
                   type="date"
                   value={end}
                   required
+                  aria-invalid={validation ? true : undefined}
+                  aria-describedby={describedBy}
                   onChange={(event) => {
                     setEnd(event.target.value);
-                    setValidation(undefined);
+                    clearFeedback();
                   }}
                 />
               </label>
             </div>
             <div className={s.actions}>
-              <button className={s.button} type="submit">
+              <button type="submit" className={buttons.primaryAction} disabled={loading && !dirty}>
                 {fields.query}
               </button>
               {validation && (
-                <p className={s.error} role="alert">
+                <p id={VALIDATION_ID} className={s.error} role="alert" aria-live="assertive">
                   {validation}
                 </p>
               )}
@@ -291,17 +363,19 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
           {!submitted && !dirty ? (
             <p className={s.empty}>{fields.coveragePrompt}</p>
           ) : loading ? (
-            <p>{ui.navigation.loading}</p>
-          ) : failed ? (
+            <p role="status">{ui.navigation.loading}</p>
+          ) : failure ? (
             <div className={s.errorBlock} role="alert">
-              <p>{fields.queryFailed}</p>
-              <button
-                className={s.button}
-                type="button"
-                onClick={() => submitted && void runQuery(submitted)}
-              >
-                {fields.retry}
-              </button>
+              <p>{failure === 'invalid' ? fields.queryInvalid : fields.queryFailed}</p>
+              {failure === 'retryable' && (
+                <button
+                  className={buttons.secondaryAction}
+                  type="button"
+                  onClick={() => submitted && void runQuery(submitted)}
+                >
+                  {fields.retry}
+                </button>
+              )}
             </div>
           ) : result && !dirty ? (
             <CoverageResult coverage={result} ui={ui} />
