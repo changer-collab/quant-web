@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { fetchReport, type ApiReportSummary } from '../api/reports';
+import { describeApiError } from '../api/error-copy';
 import type { UiCopy } from '../appData';
 import { useApi } from '../hooks/useApi';
 import s from '../styles/experiment-table.module.css';
@@ -85,37 +86,50 @@ export function ExperimentTable({ reports, ui }: { reports: ApiReportSummary[]; 
           >
             {ui.experimentTableTitle}
           </button>
-          {comparison.loading ? (
+          {comparison.loading && !comparison.loaded ? (
             <p>{ui.navigation.loading}</p>
-          ) : comparison.error ? (
-            <p>{ui.navigation.loadError}</p>
-          ) : result?.reason ? (
-            <p>{result.reason}</p>
           ) : (
-            result && (
-              <table className={s.table}>
-                <thead>
-                  <tr>
-                    <th>{ui.release.symbol}</th>
-                    <th>{ui.release.totalReturn}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.details.map((report) => (
-                    <tr key={report.id}>
-                      <td>{report.strategyName}</td>
-                      <td>
-                        {(
-                          ((report.reportData.metrics as { totalReturn?: number })?.totalReturn ??
-                            report.totalReturn) * 100
-                        ).toFixed(2)}
-                        %
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )
+            <>
+              {comparison.error ? (
+                <div role="alert">
+                  <p>
+                    {comparison.loaded ? `${ui.apiErrors.refreshFailed} ` : null}
+                    {describeApiError(comparison.error, ui)}
+                  </p>
+                  <button type="button" onClick={() => void comparison.reload()}>
+                    {ui.apiErrors.retry}
+                  </button>
+                </div>
+              ) : null}
+              {result?.reason ? (
+                <p>{result.reason}</p>
+              ) : (
+                result && (
+                  <table className={s.table}>
+                    <thead>
+                      <tr>
+                        <th>{ui.release.symbol}</th>
+                        <th>{ui.release.totalReturn}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.details.map((report) => (
+                        <tr key={report.id}>
+                          <td>{report.strategyName}</td>
+                          <td>
+                            {(
+                              ((report.reportData.metrics as { totalReturn?: number })
+                                ?.totalReturn ?? report.totalReturn) * 100
+                            ).toFixed(2)}
+                            %
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )
+              )}
+            </>
           )}
         </>
       )}

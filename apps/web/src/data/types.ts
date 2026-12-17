@@ -775,7 +775,11 @@ export interface ResearchCopy {
   empty: string;
   sessions: string;
   unassigned: string;
+  unassignedEmpty: string;
   timeline: string;
+  strategyCatalog: string;
+  strategyCatalogEmpty: string;
+  strategyCatalogUnavailable: string;
   addInspiration: string;
   strategy: string;
   inspiration: string;
@@ -794,6 +798,9 @@ export interface ResearchCopy {
   learnings: string;
   openQuestions: string;
   saveFailed: string;
+  saved: string;
+  finished: string;
+  ideaAdded: string;
 }
 
 // ─── 回测报告类型（10 大模块） ──────────────────────────────

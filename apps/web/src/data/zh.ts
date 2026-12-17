@@ -175,7 +175,11 @@ export const zhContent: LanguageContent = {
     empty: '暂无研究过程。添加手动灵感或运行一次回测即可开始。',
     sessions: '研究过程',
     unassigned: '待归类事件',
+    unassignedEmpty: '暂无待归类事件。',
     timeline: '事件时间线',
+    strategyCatalog: '策略目录',
+    strategyCatalogEmpty: '暂无可用策略。',
+    strategyCatalogUnavailable: '策略目录加载失败，按策略筛选与新增灵感暂不可用。',
     addInspiration: '添加灵感',
     strategy: '策略',
     inspiration: '灵感内容',
@@ -194,6 +198,9 @@ export const zhContent: LanguageContent = {
     learnings: '学到的内容',
     openQuestions: '待验证问题',
     saveFailed: '保存失败，请稍后重试。',
+    saved: '候选已保存。',
+    finished: '本轮研究已结束。',
+    ideaAdded: '灵感已添加。',
   },
   strategies: [
     {

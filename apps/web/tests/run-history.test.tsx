@@ -8,6 +8,7 @@ import { useBacktestRun } from '../src/hooks/useBacktestRun';
 import {
   fetchRun,
   startRun,
+  retryRun,
   preflightRun,
   fetchRunPreview,
   fetchResearchCoverage,
@@ -35,6 +36,7 @@ vi.mock('../src/api/preview', () => ({ fetchPreview: vi.fn() }));
 vi.mock('../src/api/runs', () => ({
   fetchRun: vi.fn(),
   startRun: vi.fn(),
+  retryRun: vi.fn(),
   preflightRun: vi.fn(),
   fetchRunPreview: vi.fn(),
   fetchRuns: async () => [],
@@ -131,6 +133,10 @@ function fillRunInputs(endDate = '2024-01-10') {
 }
 
 beforeEach(() => {
+  vi.mocked(fetchRun).mockReset();
+  vi.mocked(fetchTask).mockReset();
+  vi.mocked(streamTask).mockReset();
+  vi.mocked(retryRun).mockReset();
   vi.mocked(fetchStrategyConfig).mockReset();
   vi.mocked(saveStrategyConfig).mockReset();
   vi.mocked(fetchPreview).mockReset();
@@ -142,6 +148,12 @@ beforeEach(() => {
   vi.mocked(fetchResearchCoverage).mockResolvedValue(coverageResponse());
   vi.mocked(fetchRunPreview).mockResolvedValue(previewResponse());
 });
+
+async function flushMicrotasks() {
+  await act(async () => {
+    for (let index = 0; index < 10; index += 1) await Promise.resolve();
+  });
+}
 const run = {
   runId: 'r1',
   strategyId: 'dual_ma',
@@ -180,6 +192,236 @@ it('opens both attempts and the persisted report without streaming a terminal ta
   );
   expect(streamTask).not.toHaveBeenCalled();
 });
+it('shows a classified run detail error and retries only GET for the same run', async () => {
+  vi.mocked(fetchRun)
+    .mockRejectedValueOnce(new ApiError(403, 'forbidden', { code: 'FORBIDDEN' }))
+    .mockResolvedValue(run);
+  vi.mocked(fetchTask).mockResolvedValue({
+    id: 't2',
+    type: 'backtest',
+    status: 'completed',
+    payload: {},
+    submittedAt: 1,
+  });
+  render(<RunPage runId="r1" navigate={vi.fn()} language="zh" />);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('当前工作台无权访问该内容。');
+  expect(alert).not.toHaveTextContent('forbidden');
+  expect(fetchRun).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByRole('link', { name: '回测报告' })).toHaveAttribute(
+    'href',
+    '?page=backtest&reportId=report-1'
+  );
+  expect(vi.mocked(fetchRun).mock.calls[0][0]).toBe('r1');
+  expect(vi.mocked(fetchRun).mock.calls[1][0]).toBe('r1');
+  expect(startRun).not.toHaveBeenCalled();
+  expect(retryRun).not.toHaveBeenCalled();
+  expect(streamTask).not.toHaveBeenCalled();
+});
+
+it('keeps loaded run details when the task read fails and retries only the task GET', async () => {
+  vi.mocked(fetchRun).mockResolvedValue(run);
+  vi.mocked(fetchTask)
+    .mockRejectedValueOnce(new ApiError(503, 'task down'))
+    .mockResolvedValueOnce({
+      id: 't2',
+      type: 'backtest',
+      status: 'running',
+      payload: {},
+      submittedAt: 1,
+      progress: 35,
+    });
+  const close = vi.fn();
+  vi.mocked(streamTask).mockReturnValue(close);
+  render(<RunPage runId="r1" navigate={vi.fn()} language="zh" />);
+  expect(await screen.findByRole('link', { name: '回测报告' })).toHaveAttribute(
+    'href',
+    '?page=backtest&reportId=report-1'
+  );
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('服务端请求失败，请稍后重试。');
+  expect(fetchRun).toHaveBeenCalledTimes(1);
+  expect(fetchTask).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('link', { name: '运行过程 · 第 2 次尝试' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await waitFor(() => expect(fetchTask).toHaveBeenCalledTimes(2));
+  expect(fetchRun).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(fetchTask).mock.calls[1][0]).toBe('t2');
+  expect(streamTask).toHaveBeenCalledWith('t2', expect.any(Function), expect.any(Function));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('link', { name: '回测报告' })).toHaveAttribute(
+    'href',
+    '?page=backtest&reportId=report-1'
+  );
+  expect(close).toBeDefined();
+});
+
+it('keeps loaded run details visible when a later run refresh fails', async () => {
+  vi.mocked(fetchRun)
+    .mockResolvedValueOnce({ ...run, status: 'running', reportId: undefined })
+    .mockRejectedValueOnce(new ApiError(503, 'refresh down'))
+    .mockResolvedValueOnce(run);
+  vi.mocked(fetchTask).mockResolvedValue({
+    id: 't2',
+    type: 'backtest',
+    status: 'running',
+    payload: {},
+    submittedAt: 1,
+  });
+  vi.mocked(streamTask).mockReturnValue(vi.fn());
+  render(<RunPage runId="r1" navigate={vi.fn()} language="zh" />);
+  await waitFor(() => expect(streamTask).toHaveBeenCalled());
+  act(() =>
+    vi.mocked(streamTask).mock.calls[0][1]({
+      type: 'result',
+      taskId: 't2',
+      resultType: 'diagnostics',
+    })
+  );
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('服务端请求失败，请稍后重试。');
+  expect(screen.getByRole('link', { name: '运行详情' })).toHaveAttribute(
+    'href',
+    '?page=backtest&runId=r1'
+  );
+  expect(screen.getByRole('link', { name: '运行过程 · 第 2 次尝试' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByRole('link', { name: '回测报告' })).toBeInTheDocument();
+  expect(fetchRun).toHaveBeenCalledTimes(3);
+});
+
+it('ignores a late run response after switching to another runId', async () => {
+  const first = deferred<typeof run>();
+  const second = { ...run, runId: 'r2', taskId: 't9', reportId: 'report-2' };
+  vi.mocked(fetchRun).mockImplementation((id) => {
+    if (id === 'r1') return first.promise;
+    return Promise.resolve(second);
+  });
+  vi.mocked(fetchTask).mockResolvedValue({
+    id: 't9',
+    type: 'backtest',
+    status: 'completed',
+    payload: {},
+    submittedAt: 1,
+  });
+  const { result, rerender } = renderHook(
+    ({ runId }: { runId?: string }) => useBacktestRun(runId, undefined, vi.fn()),
+    { initialProps: { runId: 'r1' } }
+  );
+  await flushMicrotasks();
+  expect(result.current.run).toBeUndefined();
+  rerender({ runId: 'r2' });
+  expect(result.current.run).toBeUndefined();
+  await waitFor(() => expect(result.current.run?.runId).toBe('r2'));
+  await act(async () => {
+    first.resolve(run);
+  });
+  await flushMicrotasks();
+  expect(result.current.run?.runId).toBe('r2');
+  expect(result.current.run?.taskId).toBe('t9');
+});
+
+it('retries a failed run with the same idempotency key and keeps the submit lock', async () => {
+  vi.mocked(fetchRun).mockResolvedValue({
+    ...run,
+    status: 'failed',
+    retryable: true,
+    reportId: undefined,
+    error: 'boom',
+  });
+  vi.mocked(fetchTask).mockResolvedValue({
+    id: 't2',
+    type: 'backtest',
+    status: 'failed',
+    payload: {},
+    submittedAt: 1,
+  });
+  vi.mocked(retryRun)
+    .mockRejectedValueOnce(Error('offline'))
+    .mockResolvedValue({ runId: 'r1', taskId: 't3', status: 'pending' });
+  const { result } = renderHook(() => useBacktestRun('r1', undefined, vi.fn()));
+  await waitFor(() => expect(result.current.run?.retryable).toBe(true));
+  await act(async () => {
+    await result.current.submit();
+  });
+  expect(retryRun).toHaveBeenCalledTimes(1);
+  const key = vi.mocked(retryRun).mock.calls[0][1];
+  await act(async () => {
+    await result.current.submit();
+  });
+  expect(retryRun).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(retryRun).mock.calls[1][1]).toBe(key);
+  expect(vi.mocked(retryRun).mock.calls[0][0]).toBe('r1');
+  expect(startRun).not.toHaveBeenCalled();
+});
+
+it('falls back to a GET refresh 800ms after the task stream disconnects', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(fetchRun).mockResolvedValue({ ...run, status: 'running', reportId: undefined });
+    vi.mocked(fetchTask).mockResolvedValue({
+      id: 't2',
+      type: 'backtest',
+      status: 'running',
+      payload: {},
+      submittedAt: 1,
+    });
+    vi.mocked(streamTask).mockReturnValue(vi.fn());
+    const view = render(<RunPage language="zh" runId="r1" navigate={vi.fn()} />);
+    await flushMicrotasks();
+    expect(streamTask).toHaveBeenCalledTimes(1);
+    const onError = vi.mocked(streamTask).mock.calls[0][2];
+    act(() => onError?.(new Event('error')));
+    await act(async () => {
+      vi.advanceTimersByTime(799);
+      await Promise.resolve();
+    });
+    expect(fetchRun).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+      for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    });
+    expect(fetchRun).toHaveBeenCalledTimes(2);
+    expect(fetchTask).toHaveBeenCalledTimes(2);
+    expect(startRun).not.toHaveBeenCalled();
+    expect(retryRun).not.toHaveBeenCalled();
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('clears the reconnect timer and stream when the run view unmounts', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(fetchRun).mockResolvedValue({ ...run, status: 'running', reportId: undefined });
+    vi.mocked(fetchTask).mockResolvedValue({
+      id: 't2',
+      type: 'backtest',
+      status: 'running',
+      payload: {},
+      submittedAt: 1,
+    });
+    const close = vi.fn();
+    vi.mocked(streamTask).mockReturnValue(close);
+    const view = render(<RunPage language="zh" runId="r1" navigate={vi.fn()} />);
+    await flushMicrotasks();
+    expect(streamTask).toHaveBeenCalledTimes(1);
+    const onError = vi.mocked(streamTask).mock.calls[0][2];
+    act(() => onError?.(new Event('error')));
+    view.unmount();
+    expect(close).toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+      await Promise.resolve();
+    });
+    expect(fetchRun).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('keeps real zero fees and distinguishes unavailable win rate', () => {
   render(
     <PersistedReport
@@ -836,7 +1078,19 @@ it('reads the SSE report ID and releases the stream on unmount', async () => {
       .mocked(streamTask)
       .mock.calls.at(
         -1
+      )?.[1]({ type: 'progress', taskId: 't2', percent: 42 })
+  );
+  expect(screen.getByText('42%')).toBeInTheDocument();
+  act(() =>
+    vi
+      .mocked(streamTask)
+      .mock.calls.at(
+        -1
       )?.[1]({ type: 'result', taskId: 't2', resultId: 'report-1', resultType: 'backtest' })
+  );
+  expect(await screen.findByRole('link', { name: '回测报告' })).toHaveAttribute(
+    'href',
+    '?page=backtest&reportId=report-1'
   );
   await waitFor(() =>
     expect(fetchReport).toHaveBeenCalledWith('report-1', expect.any(AbortSignal))

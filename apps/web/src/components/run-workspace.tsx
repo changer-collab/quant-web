@@ -18,9 +18,11 @@ import {
   type PersistedConfigResponse,
 } from '../api/strategies-config';
 import { ApiError } from '../api/client';
+import { describeApiError } from '../api/error-copy';
 import { fetchPreview } from '../api/preview';
 import { useApi } from '../hooks/useApi';
 import { useBacktestRun } from '../hooks/useBacktestRun';
+import { getUiCopy } from '../appData';
 import type { StrategyRow, LanguageCode, UiCopy, PreviewResponse } from '../data/types';
 import { hrefFor, type ResearchLocation } from '../navigation';
 import buttons from '../styles/buttons.module.css';
@@ -45,47 +47,64 @@ export function RunHistory({
   strategyId?: string;
 }) {
   const c = labels(language);
+  const ui = getUiCopy(language);
   const history = useApi((signal) => fetchRuns({ strategyId }, signal));
   return (
     <section className={s.panel}>
       <h3>{c.history}</h3>
-      {history.loading ? (
+      {history.loading && !history.loaded ? (
         c.loading
-      ) : history.error ? (
-        <button onClick={history.reload}>
-          {c.failed} · {c.retry}
-        </button>
+      ) : history.error && !history.loaded ? (
+        <div role="alert">
+          <p>{describeApiError(history.error, ui)}</p>
+          <button type="button" onClick={() => void history.reload()}>
+            {ui.apiErrors.retry}
+          </button>
+        </div>
       ) : !history.data?.length ? (
         '—'
       ) : (
-        history.data.map((r) => (
-          <div className={s.row} key={r.runId}>
-            <span>
-              {r.strategyId} · {new Date(r.submittedAt).toLocaleString(language)}
-            </span>
-            <strong>{r.status}</strong>
-            <a
-              className={buttons.secondaryAction}
-              href={hrefFor({ page: 'backtest', runId: r.runId })}
-            >
-              {c.run}
-            </a>
-            <a
-              className={buttons.secondaryAction}
-              href={hrefFor({ page: 'jobs', taskId: r.taskId })}
-            >
-              {c.task}
-            </a>
-            {r.reportId && (
+        <>
+          {history.loading ? <p role="status">{c.loading}</p> : null}
+          {history.error ? (
+            <div role="alert">
+              <p>
+                {ui.apiErrors.refreshFailed} {describeApiError(history.error, ui)}
+              </p>
+              <button type="button" onClick={() => void history.reload()}>
+                {ui.apiErrors.retry}
+              </button>
+            </div>
+          ) : null}
+          {history.data.map((r) => (
+            <div className={s.row} key={r.runId}>
+              <span>
+                {r.strategyId} · {new Date(r.submittedAt).toLocaleString(language)}
+              </span>
+              <strong>{r.status}</strong>
               <a
                 className={buttons.secondaryAction}
-                href={hrefFor({ page: 'backtest', reportId: r.reportId })}
+                href={hrefFor({ page: 'backtest', runId: r.runId })}
               >
-                {c.report}
+                {c.run}
               </a>
-            )}
-          </div>
-        ))
+              <a
+                className={buttons.secondaryAction}
+                href={hrefFor({ page: 'jobs', taskId: r.taskId })}
+              >
+                {c.task}
+              </a>
+              {r.reportId && (
+                <a
+                  className={buttons.secondaryAction}
+                  href={hrefFor({ page: 'backtest', reportId: r.reportId })}
+                >
+                  {c.report}
+                </a>
+              )}
+            </div>
+          ))}
+        </>
       )}
     </section>
   );
@@ -94,11 +113,15 @@ export function RunHistory({
 function CompletedReport({ id, language }: { id: string; language: LanguageCode }) {
   const report = useApi((signal) => fetchReport(id, signal));
   const c = labels(language);
+  const ui = getUiCopy(language);
   if (report.error)
     return (
-      <button onClick={report.reload}>
-        {c.failed} · {c.retry}
-      </button>
+      <div role="alert">
+        <p>{describeApiError(report.error, ui)}</p>
+        <button type="button" onClick={() => void report.reload()}>
+          {ui.apiErrors.retry}
+        </button>
+      </div>
     );
   return report.data ? (
     <details>
@@ -118,17 +141,40 @@ export function RunStatus({
   language: LanguageCode;
   taskId?: string;
 }) {
-  const { run, busy, error, progress, submit, refresh } = controller;
+  const {
+    run,
+    busy,
+    error,
+    runError,
+    taskError,
+    progress,
+    loading,
+    submit,
+    reloadRun,
+    reloadTask,
+  } = controller;
   const c = labels(language);
+  const ui = getUiCopy(language);
   return (
     <section className={s.panel}>
       {error && (
-        <p role="alert">
-          {error} <button onClick={refresh}>{c.retry}</button>
-        </p>
+        <div role="alert">
+          <p>{describeApiError(error, ui)}</p>
+          <button type="button" onClick={reloadRun}>
+            {c.retry}
+          </button>
+        </div>
+      )}
+      {runError && (
+        <div role="alert">
+          <p>{describeApiError(runError, ui)}</p>
+          <button type="button" onClick={reloadRun}>
+            {c.retry}
+          </button>
+        </div>
       )}
       {!run ? (
-        busy && c.loading
+        !runError && !error && (loading || busy) && c.loading
       ) : (
         <>
           <div className={s.row}>
@@ -160,6 +206,14 @@ export function RunStatus({
             <CompletedReport key={run.reportId} id={run.reportId} language={language} />
           )}
           {run.error && <p role="alert">{run.error}</p>}
+          {taskError && (
+            <div role="alert">
+              <p>{describeApiError(taskError, ui)}</p>
+              <button type="button" onClick={reloadTask}>
+                {c.retry}
+              </button>
+            </div>
+          )}
           {(run.attempts?.length ? run.attempts : [run]).map((a, index, attempts) => (
             <p key={a.taskId}>
               <a
@@ -270,8 +324,11 @@ function errorMessage(error: unknown, ui: UiCopy, fallback: string): string {
           : typeof body?.code === 'string' && body.code.trim()
             ? body.code
             : undefined;
-    if (serverMessage) return serverMessage;
-    return ui.apiErrors[error.kind] || error.message || fallback;
+    const classified = describeApiError(error, ui) || fallback;
+    if (serverMessage && !classified.includes(serverMessage)) {
+      return formatDetail(classified, serverMessage);
+    }
+    return classified;
   }
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === 'string' && error) return error;

@@ -229,7 +229,12 @@ export const enContent: LanguageContent = {
     empty: 'No research session yet. Add an idea or run a backtest to begin.',
     sessions: 'Research Sessions',
     unassigned: 'Unassigned Events',
+    unassignedEmpty: 'No unassigned events.',
     timeline: 'Event Timeline',
+    strategyCatalog: 'Strategy Catalog',
+    strategyCatalogEmpty: 'No strategies available.',
+    strategyCatalogUnavailable:
+      'Strategy catalog failed to load. Strategy filtering and adding ideas are disabled.',
     addInspiration: 'Add Idea',
     strategy: 'Strategy',
     inspiration: 'Idea',
@@ -248,6 +253,9 @@ export const enContent: LanguageContent = {
     learnings: 'Learnings',
     openQuestions: 'Open Questions',
     saveFailed: 'Save failed. Please try again.',
+    saved: 'Candidate saved.',
+    finished: 'This round is finished.',
+    ideaAdded: 'Idea added.',
   },
   strategies: [
     {

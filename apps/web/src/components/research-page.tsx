@@ -1,10 +1,12 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ResearchCandidate, ResearchEvent, ResearchSessionDetail } from '../api/research';
+import { describeApiError } from '../api/error-copy';
 import { useResearchSessions } from '../hooks/useResearchSessions';
+import type { ApiStateError } from '../hooks/useApi';
 import { hrefFor } from '../navigation';
 import buttons from '../styles/buttons.module.css';
 import { labels } from '../data/run-copy';
-import type { StrategyRow, LanguageCode, ResearchCopy } from '../appData';
+import { getUiCopy, type StrategyRow, type LanguageCode, type ResearchCopy } from '../appData';
 import styles from '../styles/research-page.module.css';
 
 interface ResearchPageProps {
@@ -13,6 +15,9 @@ interface ResearchPageProps {
   strategyId?: string;
   language?: LanguageCode;
   onFilter?: (id: string) => void;
+  strategiesLoading?: boolean;
+  strategiesError?: ApiStateError | null;
+  reloadStrategies?: () => void | Promise<void>;
 }
 
 const candidateFields: Array<keyof ResearchCandidate> = [
@@ -42,13 +47,21 @@ export function ResearchPage({
   strategyId,
   language = 'zh',
   onFilter,
+  strategiesLoading = false,
+  strategiesError = null,
+  reloadStrategies,
 }: ResearchPageProps) {
   const {
     sessions: allSessions,
-    loadError,
-    retry,
+    sessionsLoading,
+    sessionsError,
+    sessionsLoaded,
+    reloadSessions,
     unassignedEvents,
-    loading,
+    eventsLoading,
+    eventsError,
+    eventsLoaded,
+    reloadEvents,
     getDetail,
     save,
     finish,
@@ -60,9 +73,12 @@ export function ResearchPage({
   const [activeDetail, setActiveDetail] = useState<{
     id: string;
     status: 'loading' | 'ready' | 'failed';
+    error?: unknown;
   } | null>(null);
   const detailRequest = useRef(0);
   const c = labels(language);
+  const ui = getUiCopy(language);
+  const catalogBlocked = Boolean(strategiesLoading || strategiesError);
   const sessions = strategyId
     ? allSessions.filter((item) => item.strategy === strategyId)
     : allSessions;
@@ -76,6 +92,13 @@ export function ResearchPage({
   );
   const [idea, setIdea] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (!strategy && strategyId && strategies.some((item) => item.id === strategyId)) {
+      setStrategy(strategyId);
+    }
+  }, [strategies, strategy, strategyId]);
 
   async function selectSession(id: string): Promise<void> {
     const request = ++detailRequest.current;
@@ -87,8 +110,10 @@ export function ResearchPage({
       if (request !== detailRequest.current) return;
       setSelected(detail);
       setActiveDetail({ id, status: 'ready' });
-    } catch {
-      if (request === detailRequest.current) setActiveDetail({ id, status: 'failed' });
+    } catch (detailError) {
+      if (request === detailRequest.current) {
+        setActiveDetail({ id, status: 'failed', error: detailError });
+      }
     }
   }
 
@@ -109,14 +134,19 @@ export function ResearchPage({
     selected?.session.status === 'collecting' || selected?.session.status === 'pending_review';
 
   async function handleAddIdea(): Promise<void> {
-    if (!strategy.trim() || !idea.trim()) return;
+    if (catalogBlocked || !strategy.trim() || !idea.trim()) return;
     const request = detailRequest.current;
     try {
       const session = await addIdea({ strategy, content: idea });
       setIdea('');
+      setNotice(copy.ideaAdded);
+      setError('');
       if (request === detailRequest.current) await selectSession(session.id);
     } catch {
-      setError(copy.saveFailed);
+      if (request === detailRequest.current) {
+        setNotice('');
+        setError(copy.saveFailed);
+      }
     }
   }
 
@@ -130,9 +160,13 @@ export function ResearchPage({
       });
       if (request !== detailRequest.current) return;
       setSelected((current) => (current ? { ...current, session } : current));
+      setNotice(copy.saved);
       setError('');
     } catch {
-      if (request === detailRequest.current) setError(copy.saveFailed);
+      if (request === detailRequest.current) {
+        setNotice('');
+        setError(copy.saveFailed);
+      }
     }
   }
 
@@ -143,9 +177,13 @@ export function ResearchPage({
       const session = await finish(selected.session.id);
       if (request !== detailRequest.current) return;
       setSelected((current) => (current ? { ...current, session } : current));
+      setNotice(copy.finished);
       setError('');
     } catch {
-      if (request === detailRequest.current) setError(copy.saveFailed);
+      if (request === detailRequest.current) {
+        setNotice('');
+        setError(copy.saveFailed);
+      }
     }
   }
 
@@ -156,7 +194,10 @@ export function ResearchPage({
       await exclude(selected.session.id, eventId);
       if (request === detailRequest.current) await selectSession(selected.session.id);
     } catch {
-      if (request === detailRequest.current) setError(copy.saveFailed);
+      if (request === detailRequest.current) {
+        setNotice('');
+        setError(copy.saveFailed);
+      }
     }
   }
 
@@ -167,7 +208,10 @@ export function ResearchPage({
       await assign(selected.session.id, eventId);
       if (request === detailRequest.current) await selectSession(selected.session.id);
     } catch {
-      if (request === detailRequest.current) setError(copy.saveFailed);
+      if (request === detailRequest.current) {
+        setNotice('');
+        setError(copy.saveFailed);
+      }
     }
   }
 
@@ -185,104 +229,195 @@ export function ResearchPage({
     );
   }
 
-  if (loading) return <p className={styles.empty}>{c.loading}</p>;
-  if (loadError)
-    return (
-      <button onClick={retry}>
-        {c.failed} · {c.retry}
-      </button>
-    );
-
   return (
     <div className={styles.layout}>
-      <section className={styles.sessions}>
+      <section className={styles.sessions} aria-label={copy.sessions}>
         <h2>{copy.sessions}</h2>
+        <div aria-label={copy.strategyCatalog}>
+          <h3>{copy.strategyCatalog}</h3>
+          {strategiesLoading && !strategiesError ? (
+            <p className={styles.empty} role="status">
+              {c.loading}
+            </p>
+          ) : null}
+          {strategiesError ? (
+            <>
+              <div className={styles.actions} role="alert">
+                <p className={styles.error}>{describeApiError(strategiesError, ui)}</p>
+                {reloadStrategies ? (
+                  <button type="button" onClick={() => void reloadStrategies()}>
+                    {ui.apiErrors.retry}
+                  </button>
+                ) : null}
+              </div>
+              <p className={styles.error}>{copy.strategyCatalogUnavailable}</p>
+            </>
+          ) : !strategiesLoading && strategies.length === 0 ? (
+            <p className={styles.empty}>{copy.strategyCatalogEmpty}</p>
+          ) : null}
+        </div>
         <label>
           {c.filter}
-          <select value={strategyId ?? ''} onChange={(e) => onFilter?.(e.target.value)}>
+          <select
+            disabled={catalogBlocked}
+            value={strategyId ?? ''}
+            onChange={(e) => onFilter?.(e.target.value)}
+          >
             <option value="">—</option>
             {options}
           </select>
         </label>
-        {sessions.length === 0 ? <p className={styles.empty}>{copy.empty}</p> : null}
-        {sessions.map((session) => (
-          <button
-            aria-pressed={activeDetail?.id === session.id}
-            className={activeDetail?.id === session.id ? styles.sessionActive : styles.session}
-            key={session.id}
-            onClick={() => void selectSession(session.id)}
-            type="button"
-          >
-            <strong>{session.title}</strong>
-            <small>
-              {session.strategy} · {session.status}
-            </small>
-          </button>
-        ))}
+        {sessionsLoading && !sessionsLoaded ? (
+          <p className={styles.empty} role="status">
+            {c.loading}
+          </p>
+        ) : sessionsError && !sessionsLoaded ? (
+          <div className={styles.actions} role="alert">
+            <p className={styles.error}>{describeApiError(sessionsError, ui)}</p>
+            <button type="button" onClick={() => void reloadSessions()}>
+              {ui.apiErrors.retry}
+            </button>
+          </div>
+        ) : (
+          <>
+            {sessionsLoaded && sessionsError ? (
+              <div className={styles.actions} role="alert">
+                <p className={styles.error}>
+                  {ui.apiErrors.refreshFailed} {describeApiError(sessionsError, ui)}
+                </p>
+                <button type="button" onClick={() => void reloadSessions()}>
+                  {ui.apiErrors.retry}
+                </button>
+              </div>
+            ) : null}
+            {sessions.length === 0 ? (
+              <p className={styles.empty}>{copy.empty}</p>
+            ) : (
+              sessions.map((session) => (
+                <button
+                  aria-pressed={activeDetail?.id === session.id}
+                  className={
+                    activeDetail?.id === session.id ? styles.sessionActive : styles.session
+                  }
+                  key={session.id}
+                  onClick={() => void selectSession(session.id)}
+                  type="button"
+                >
+                  <strong>{session.title}</strong>
+                  <small>
+                    {session.strategy} · {session.status}
+                  </small>
+                </button>
+              ))
+            )}
+          </>
+        )}
         <h3>{copy.addInspiration}</h3>
         <label>
           {copy.strategy}
-          <select onChange={(event) => setStrategy(event.target.value)} value={strategy}>
+          <select
+            disabled={catalogBlocked}
+            onChange={(event) => setStrategy(event.target.value)}
+            value={strategy}
+          >
             <option value="">—</option>
             {options}
           </select>
         </label>
         <label>
           {copy.inspiration}
-          <textarea onChange={(event) => setIdea(event.target.value)} value={idea} />
+          <textarea
+            disabled={catalogBlocked}
+            onChange={(event) => setIdea(event.target.value)}
+            value={idea}
+          />
         </label>
-        <button onClick={() => void handleAddIdea()} type="button">
+        <button
+          disabled={catalogBlocked}
+          onClick={() => void handleAddIdea()}
+          type="button"
+        >
           {copy.addInspiration}
         </button>
         <h3>{copy.unassigned}</h3>
-        <ul className={styles.timeline}>
-          {unassignedEvents.map((event) => (
-            <li key={event.id}>
-              <span>{getEventSummary(event, c)}</span>
-              {typeof event.payload.runId === 'string' && event.payload.runId && (
-                <a
-                  className={buttons.secondaryAction}
-                  href={hrefFor({ page: 'backtest', runId: event.payload.runId })}
-                >
-                  {c.run}
-                </a>
-              )}
-              {typeof event.payload.taskId === 'string' && event.payload.taskId && (
-                <a
-                  className={buttons.secondaryAction}
-                  href={hrefFor({ page: 'jobs', taskId: event.payload.taskId })}
-                >
-                  {c.task}
-                </a>
-              )}
-              {typeof event.payload.reportId === 'string' && event.payload.reportId && (
-                <a
-                  className={buttons.secondaryAction}
-                  href={hrefFor({ page: 'backtest', reportId: event.payload.reportId })}
-                >
-                  {c.report}
-                </a>
-              )}
-              {candidateEditable ? (
-                <button onClick={() => void handleAssign(event.id)} type="button">
-                  {copy.assign}
+        {eventsLoading && !eventsLoaded ? (
+          <p className={styles.empty} role="status">
+            {c.loading}
+          </p>
+        ) : eventsError && !eventsLoaded ? (
+          <div className={styles.actions} role="alert">
+            <p className={styles.error}>{describeApiError(eventsError, ui)}</p>
+            <button type="button" onClick={() => void reloadEvents()}>
+              {ui.apiErrors.retry}
+            </button>
+          </div>
+        ) : (
+          <>
+            {eventsLoaded && eventsError ? (
+              <div className={styles.actions} role="alert">
+                <p className={styles.error}>
+                  {ui.apiErrors.refreshFailed} {describeApiError(eventsError, ui)}
+                </p>
+                <button type="button" onClick={() => void reloadEvents()}>
+                  {ui.apiErrors.retry}
                 </button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+              </div>
+            ) : null}
+            {unassignedEvents.length === 0 ? (
+              <p className={styles.empty}>{copy.unassignedEmpty}</p>
+            ) : (
+              <ul className={styles.timeline}>
+                {unassignedEvents.map((event) => (
+                  <li key={event.id}>
+                    <span>{getEventSummary(event, c)}</span>
+                    {typeof event.payload.runId === 'string' && event.payload.runId && (
+                      <a
+                        className={buttons.secondaryAction}
+                        href={hrefFor({ page: 'backtest', runId: event.payload.runId })}
+                      >
+                        {c.run}
+                      </a>
+                    )}
+                    {typeof event.payload.taskId === 'string' && event.payload.taskId && (
+                      <a
+                        className={buttons.secondaryAction}
+                        href={hrefFor({ page: 'jobs', taskId: event.payload.taskId })}
+                      >
+                        {c.task}
+                      </a>
+                    )}
+                    {typeof event.payload.reportId === 'string' && event.payload.reportId && (
+                      <a
+                        className={buttons.secondaryAction}
+                        href={hrefFor({
+                          page: 'backtest',
+                          reportId: event.payload.reportId,
+                        })}
+                      >
+                        {c.report}
+                      </a>
+                    )}
+                    {candidateEditable ? (
+                      <button onClick={() => void handleAssign(event.id)} type="button">
+                        {copy.assign}
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
       </section>
 
-      <section className={styles.detail}>
+      <section className={styles.detail} aria-label={copy.candidate}>
         {activeDetail?.status === 'loading' ? (
           <p className={styles.empty} role="status">
             {c.loading}
           </p>
         ) : activeDetail?.status === 'failed' ? (
-          <div className={styles.actions}>
-            <p className={styles.error} role="alert">
-              {c.failed}
-            </p>
+          <div className={styles.actions} role="alert">
+            <p className={styles.error}>{describeApiError(activeDetail.error, ui)}</p>
             <button onClick={() => void selectSession(activeDetail.id)} type="button">
               {c.retry}
             </button>
@@ -350,7 +485,10 @@ export function ResearchPage({
                   {typeof event.payload.reportId === 'string' && event.payload.reportId && (
                     <a
                       className={buttons.secondaryAction}
-                      href={hrefFor({ page: 'backtest', reportId: event.payload.reportId })}
+                      href={hrefFor({
+                        page: 'backtest',
+                        reportId: event.payload.reportId,
+                      })}
                     >
                       {c.report}
                     </a>
@@ -367,7 +505,12 @@ export function ResearchPage({
         ) : (
           <p className={styles.empty}>{copy.empty}</p>
         )}
-        {error ? <p className={styles.error}>{error}</p> : null}
+        {error ? (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        ) : null}
+        {notice ? <p role="status">{notice}</p> : null}
       </section>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { UiCopy } from '../appData';
 import { ApiError } from '../api/client';
+import { describeApiError } from '../api/error-copy';
 import {
   fetchInstruments,
   fetchResearchCoverage,
@@ -194,7 +195,10 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
   const [submitted, setSubmitted] = useState<ResearchCoverageQuery>();
   const [result, setResult] = useState<ResearchCoverage>();
   const [loading, setLoading] = useState(false);
-  const [failure, setFailure] = useState<'retryable' | 'invalid' | null>(null);
+  const [failure, setFailure] = useState<{
+    retryable: boolean;
+    error: unknown;
+  } | null>(null);
   const [validation, setValidation] = useState<string>();
   const requestId = useRef(0);
   const fields = ui.release;
@@ -234,7 +238,10 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
       setLoading(false);
     } catch (error) {
       if (id !== requestId.current) return;
-      setFailure(error instanceof ApiError && error.status === 400 ? 'invalid' : 'retryable');
+      setFailure({
+        retryable: !(error instanceof ApiError && error.status === 400),
+        error,
+      });
       setLoading(false);
     }
   }
@@ -270,14 +277,37 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
   return (
     <section className={s.panel}>
       <h3>{ui.dataCoverageTitle}</h3>
-      {instruments.loading ? (
+      {instruments.loading && !instruments.loaded ? (
         <p role="status">{ui.navigation.loading}</p>
-      ) : instruments.error ? (
-        <p role="alert">{ui.navigation.loadError}</p>
+      ) : instruments.error && !instruments.loaded ? (
+        <div role="alert">
+          <p>{describeApiError(instruments.error, ui)}</p>
+          <button
+            className={buttons.secondaryAction}
+            type="button"
+            onClick={() => void instruments.reload()}
+          >
+            {ui.apiErrors.retry}
+          </button>
+        </div>
       ) : !dayInstruments.length ? (
         <p>{fields.noInstruments}</p>
       ) : (
         <>
+          {instruments.error ? (
+            <div role="alert">
+              <p>
+                {ui.apiErrors.refreshFailed} {describeApiError(instruments.error, ui)}
+              </p>
+              <button
+                className={buttons.secondaryAction}
+                type="button"
+                onClick={() => void instruments.reload()}
+              >
+                {ui.apiErrors.retry}
+              </button>
+            </div>
+          ) : null}
           <form className={s.form} noValidate onSubmit={handleSubmit}>
             <div className={s.fields}>
               <label className={s.field}>
@@ -366,15 +396,18 @@ export function DataCoveragePanel({ ui }: { ui: UiCopy }) {
             <p role="status">{ui.navigation.loading}</p>
           ) : failure ? (
             <div className={s.errorBlock} role="alert">
-              <p>{failure === 'invalid' ? fields.queryInvalid : fields.queryFailed}</p>
-              {failure === 'retryable' && (
-                <button
-                  className={buttons.secondaryAction}
-                  type="button"
-                  onClick={() => submitted && void runQuery(submitted)}
-                >
-                  {fields.retry}
-                </button>
+              <p>{failure.retryable ? fields.queryFailed : fields.queryInvalid}</p>
+              {failure.retryable && (
+                <>
+                  <p>{describeApiError(failure.error, ui)}</p>
+                  <button
+                    className={buttons.secondaryAction}
+                    type="button"
+                    onClick={() => submitted && void runQuery(submitted)}
+                  >
+                    {fields.retry}
+                  </button>
+                </>
               )}
             </div>
           ) : result && !dirty ? (

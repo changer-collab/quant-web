@@ -1,42 +1,162 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import type { LanguageCode, ResearchJob } from '../appData';
 import { fetchReports, fetchReport, type ApiReportSummary } from '../api/reports';
 import { fetchTask, type ApiTask } from '../api/tasks';
-import { ApiError } from '../api/client';
+import { getApiErrorKind } from '../api/client';
+import { isNotFoundApiError, toApiStateError } from '../api/error-copy';
 import { hrefFor, readLocation, type ResearchLocation } from '../navigation';
-import { useApi } from './useApi';
+import { useApi, type ApiStateError } from './useApi';
+
+export interface DetailState<T> {
+  data: T | null;
+  error: ApiStateError | null;
+  missing: boolean;
+  loading: boolean;
+  reload: () => Promise<void>;
+}
 
 function useDetail<T>(
   id: string | undefined,
   fetcher: (id: string, signal?: AbortSignal) => Promise<T>
-) {
-  const [result, setResult] = useState<{ id: string; data?: T; error?: 'missing' | 'error' }>();
-  useEffect(() => {
-    if (!id) return;
+): DetailState<T> {
+  const fetcherRef = useRef(fetcher);
+  fetcherRef.current = fetcher;
+  const activeIdRef = useRef(id);
+  activeIdRef.current = id;
+  const mountedRef = useRef(true);
+  const sequenceRef = useRef(0);
+  const controllerRef = useRef<AbortController | null>(null);
+  const lastIdRef = useRef(id);
+  const [state, setState] = useState<{
+    id: string | undefined;
+    data: T | null;
+    error: ApiStateError | null;
+    missing: boolean;
+    loading: boolean;
+  }>(() => ({
+    id,
+    data: null,
+    error: null,
+    missing: false,
+    loading: Boolean(id),
+  }));
+
+  if (lastIdRef.current !== id) {
+    lastIdRef.current = id;
+    sequenceRef.current += 1;
+    setState({
+      id,
+      data: null,
+      error: null,
+      missing: false,
+      loading: Boolean(id),
+    });
+  }
+
+  const load = useCallback(async () => {
+    const currentId = activeIdRef.current;
+    if (!currentId || !mountedRef.current) return;
+    const sequence = ++sequenceRef.current;
+    controllerRef.current?.abort();
     const controller = new AbortController();
-    let cancelled = false;
-    setResult(undefined);
-    fetcher(id, controller.signal).then(
-      (data) => {
-        if (!cancelled) setResult(data ? { id, data } : { id, error: 'missing' });
-      },
-      (error: unknown) => {
-        if (!cancelled)
-          setResult({
-            id,
-            error: error instanceof ApiError && error.status === 404 ? 'missing' : 'error',
-          });
-      }
+    controllerRef.current = controller;
+    setState((prev) =>
+      prev.id === currentId
+        ? { ...prev, loading: true, error: null, missing: false }
+        : {
+            id: currentId,
+            data: null,
+            error: null,
+            missing: false,
+            loading: true,
+          }
     );
+    try {
+      const data = await fetcherRef.current(currentId, controller.signal);
+      if (controllerRef.current === controller) controllerRef.current = null;
+      if (
+        !mountedRef.current ||
+        sequence !== sequenceRef.current ||
+        activeIdRef.current !== currentId
+      ) {
+        return;
+      }
+      if (data) {
+        setState({
+          id: currentId,
+          data,
+          error: null,
+          missing: false,
+          loading: false,
+        });
+      } else {
+        setState({
+          id: currentId,
+          data: null,
+          error: null,
+          missing: true,
+          loading: false,
+        });
+      }
+    } catch (err) {
+      if (controllerRef.current === controller) controllerRef.current = null;
+      if (
+        !mountedRef.current ||
+        sequence !== sequenceRef.current ||
+        activeIdRef.current !== currentId
+      ) {
+        return;
+      }
+      if (getApiErrorKind(err) === 'aborted') {
+        setState((prev) =>
+          prev.id === currentId ? { ...prev, loading: false } : prev
+        );
+        return;
+      }
+      const error = toApiStateError(err);
+      const missing = isNotFoundApiError(err);
+      setState((prev) => ({
+        id: currentId,
+        data: missing ? null : prev.id === currentId ? prev.data : null,
+        error,
+        missing,
+        loading: false,
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
-      controller.abort();
+      mountedRef.current = false;
+      sequenceRef.current += 1;
+      controllerRef.current?.abort();
+      controllerRef.current = null;
     };
-  }, [id, fetcher]);
+  }, []);
+
+  useEffect(() => {
+    if (!id) {
+      sequenceRef.current += 1;
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+      return;
+    }
+    void load();
+    return () => {
+      sequenceRef.current += 1;
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+    };
+  }, [id, load]);
+
+  const current = state.id === id;
   return {
-    data: result?.id === id ? result?.data : undefined,
-    error: result?.id === id ? result?.error : undefined,
-    loading: Boolean(id && result?.id !== id),
+    data: current ? state.data : null,
+    error: current ? state.error : null,
+    missing: current ? state.missing : false,
+    loading: Boolean(id && (!current || state.loading)),
+    reload: load,
   };
 }
 

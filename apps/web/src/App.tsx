@@ -7,6 +7,8 @@ import {
   workspaceUnavailableReason,
 } from './hooks/useStrategies';
 import { useTasks } from './hooks/useTasks';
+import type { ApiStateError } from './hooks/useApi';
+import { describeApiError } from './api/error-copy';
 import { ErrorBoundary } from './components/error-boundary';
 import { PersistedReport } from './components/persisted-report';
 import { LanguageSettings } from './components/settings';
@@ -36,7 +38,12 @@ export default function App() {
     error: strategiesError,
     reload: reloadStrategies,
   } = useStrategies();
-  const { tasks: apiTasks, loading: tasksLoading, error: tasksError } = useTasks();
+  const {
+    tasks: apiTasks,
+    loading: tasksLoading,
+    error: tasksError,
+    reload: reloadTasks,
+  } = useTasks();
   const {
     state,
     location,
@@ -60,12 +67,26 @@ export default function App() {
       {label}
     </a>
   );
-  const detailMessage = (detail: { loading: boolean; error?: 'missing' | 'error' }) =>
-    detail.loading
-      ? ui.navigation.loading
-      : detail.error === 'missing'
-        ? ui.navigation.notFound
-        : ui.navigation.loadError;
+  const detailFallback = (detail: {
+    loading: boolean;
+    missing: boolean;
+    error: ApiStateError | null;
+    reload: () => Promise<void>;
+  }) => {
+    if (detail.loading) return <p role="status">{ui.navigation.loading}</p>;
+    if (detail.missing) return <p role="alert">{ui.navigation.notFound}</p>;
+    if (detail.error) {
+      return (
+        <div role="alert">
+          <p>{describeApiError(detail.error, ui)}</p>
+          <button type="button" onClick={() => void detail.reload()}>
+            {ui.apiErrors.retry}
+          </button>
+        </div>
+      );
+    }
+    return null;
+  };
   const { activePage } = usePageContent(state.activePage, language);
 
   // 将 API 任务映射为 ResearchJob 并与本地任务合并
@@ -174,9 +195,14 @@ export default function App() {
                       {link({ page: 'strategy' }, ui.navigation.chooseStrategy)}
                       {location.strategyId &&
                         (strategiesLoading ? (
-                          <p>{ui.navigation.loading}</p>
+                          <p role="status">{ui.navigation.loading}</p>
                         ) : strategiesError ? (
-                          <p>{ui.navigation.loadError}</p>
+                          <div role="alert">
+                            <p>{describeApiError(strategiesError, ui)}</p>
+                            <button type="button" onClick={() => void reloadStrategies()}>
+                              {ui.apiErrors.retry}
+                            </button>
+                          </div>
                         ) : !workspaceEntryStrategy ? (
                           <p>{ui.navigation.notFound}</p>
                         ) : !canEnterWorkspace(workspaceEntryStrategy) ? (
@@ -196,9 +222,14 @@ export default function App() {
                   {location.page === 'dashboard' && <ActivityFeed jobs={allJobs} ui={ui} />}
                   {location.page === 'strategy' &&
                     (strategiesLoading ? (
-                      <p>{ui.navigation.loading}</p>
+                      <p role="status">{ui.navigation.loading}</p>
                     ) : strategiesError ? (
-                      <p>{ui.navigation.loadError}</p>
+                      <div role="alert">
+                        <p>{describeApiError(strategiesError, ui)}</p>
+                        <button type="button" onClick={() => void reloadStrategies()}>
+                          {ui.apiErrors.retry}
+                        </button>
+                      </div>
                     ) : (
                       <StrategyPage
                         strategies={strategies}
@@ -211,31 +242,76 @@ export default function App() {
                     ))}
                   {location.page === 'backtest' &&
                     (location.reportId ? (
-                      <p>{detailMessage(reportDetail)}</p>
+                      detailFallback(reportDetail)
                     ) : location.runId ? (
                       <RunPage language={language} navigate={navigate} runId={location.runId} />
-                    ) : reportList.loading ? (
-                      <p>{ui.navigation.loading}</p>
-                    ) : reportList.error ? (
-                      <p>{ui.navigation.loadError}</p>
                     ) : (
                       <>
                         <RunHistory language={language} />
-                        <BacktestHistory
-                          reports={reportList.data ?? []}
-                          navigate={navigate}
-                          ui={ui}
-                          language={language}
-                        />
-                        <ExperimentTable reports={reportList.data ?? []} ui={ui} />
+                        {reportList.loading && !reportList.loaded ? (
+                          <p role="status">{ui.navigation.loading}</p>
+                        ) : reportList.error && !reportList.loaded ? (
+                          <div role="alert">
+                            <p>{describeApiError(reportList.error, ui)}</p>
+                            <button
+                              type="button"
+                              onClick={() => void reportList.reload()}
+                            >
+                              {ui.apiErrors.retry}
+                            </button>
+                          </div>
+                        ) : reportList.loaded ? (
+                          <>
+                            {reportList.loading ? (
+                              <p role="status">{ui.navigation.loading}</p>
+                            ) : null}
+                            {reportList.error ? (
+                              <div role="alert">
+                                <p>
+                                  {ui.apiErrors.refreshFailed}{' '}
+                                  {describeApiError(reportList.error, ui)}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => void reportList.reload()}
+                                >
+                                  {ui.apiErrors.retry}
+                                </button>
+                              </div>
+                            ) : null}
+                            <BacktestHistory
+                              reports={reportList.data ?? []}
+                              navigate={navigate}
+                              ui={ui}
+                              language={language}
+                            />
+                            <ExperimentTable reports={reportList.data ?? []} ui={ui} />
+                          </>
+                        ) : (
+                          <p role="status">{ui.navigation.loading}</p>
+                        )}
                       </>
                     ))}
                   {location.page === 'data' && <DataCoveragePanel ui={ui} />}
                   {location.page === 'jobs' &&
                     (location.taskId ? (
-                      activeJob ? (
+                      taskDetail.data && activeJob ? (
                         <>
-                          {taskDetail.data?.runId && (
+                          {taskDetail.error ? (
+                            <div role="alert">
+                              <p>
+                                {ui.apiErrors.refreshFailed}{' '}
+                                {describeApiError(taskDetail.error, ui)}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => void taskDetail.reload()}
+                              >
+                                {ui.apiErrors.retry}
+                              </button>
+                            </div>
+                          ) : null}
+                          {taskDetail.data.runId && (
                             <RunPage
                               language={language}
                               navigate={navigate}
@@ -251,40 +327,55 @@ export default function App() {
                           />
                         </>
                       ) : (
-                        <p>{detailMessage(taskDetail)}</p>
+                        detailFallback(taskDetail)
                       )
-                    ) : tasksLoading ? (
-                      <p>{ui.navigation.loading}</p>
-                    ) : tasksError ? (
-                      <p>{ui.navigation.loadError}</p>
-                    ) : allJobs.length === 0 ? (
-                      <p>{ui.navigation.emptyTasks}</p>
+                    ) : tasksLoading && !tasksError && apiTasks.length === 0 ? (
+                      <p role="status">{ui.navigation.loading}</p>
+                    ) : tasksError && apiTasks.length === 0 ? (
+                      <div role="alert">
+                        <p>{describeApiError(tasksError, ui)}</p>
+                        <button type="button" onClick={() => void reloadTasks()}>
+                          {ui.apiErrors.retry}
+                        </button>
+                      </div>
                     ) : (
-                      <JobList
-                        jobs={allJobs}
-                        taskLink={(job) => link({ page: 'jobs', taskId: job.id }, job.name)}
-                        onViewReport={handleViewReport}
-                        reportJobIds={reportJobIds}
-                        ui={ui}
-                      />
+                      <>
+                        {tasksError ? (
+                          <div role="alert">
+                            <p>
+                              {ui.apiErrors.refreshFailed} {describeApiError(tasksError, ui)}
+                            </p>
+                            <button type="button" onClick={() => void reloadTasks()}>
+                              {ui.apiErrors.retry}
+                            </button>
+                          </div>
+                        ) : null}
+                        {allJobs.length === 0 ? (
+                          <p>{ui.navigation.emptyTasks}</p>
+                        ) : (
+                          <JobList
+                            jobs={allJobs}
+                            taskLink={(job) => link({ page: 'jobs', taskId: job.id }, job.name)}
+                            onViewReport={handleViewReport}
+                            reportJobIds={reportJobIds}
+                            ui={ui}
+                          />
+                        )}
+                      </>
                     ))}
-                  {location.page === 'research' &&
-                    (strategiesError ? (
-                      <button onClick={reloadStrategies}>
-                        {ui.navigation.loadError} · {labels(language).retry}
-                      </button>
-                    ) : strategiesLoading ? (
-                      <p>{ui.navigation.loading}</p>
-                    ) : (
-                      <ResearchPage
-                        key={location.strategyId}
-                        copy={researchCopy}
-                        language={language}
-                        strategies={strategies}
-                        strategyId={location.strategyId}
-                        onFilter={(strategyId) => navigate({ page: 'research', strategyId })}
-                      />
-                    ))}
+                  {location.page === 'research' && (
+                    <ResearchPage
+                      key={location.strategyId}
+                      copy={researchCopy}
+                      language={language}
+                      strategies={strategies}
+                      strategyId={location.strategyId}
+                      onFilter={(strategyId) => navigate({ page: 'research', strategyId })}
+                      strategiesLoading={strategiesLoading}
+                      strategiesError={strategiesError}
+                      reloadStrategies={reloadStrategies}
+                    />
+                  )}
                 </>
               )}
             </div>
