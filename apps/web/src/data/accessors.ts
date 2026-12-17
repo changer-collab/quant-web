@@ -2,7 +2,7 @@ import { enContent } from '../data/en';
 import { zhContent } from '../data/zh';
 import type { LanguageCode, LanguageContent } from '../data/types';
 
-export const DEFAULT_LANGUAGE: LanguageCode = 'en';
+export const DEFAULT_LANGUAGE: LanguageCode = 'zh';
 export const LANGUAGE_STORAGE_KEY = 'quantforge.language';
 
 export const CONTENT: Record<LanguageCode, LanguageContent> = {

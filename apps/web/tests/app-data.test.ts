@@ -17,13 +17,13 @@ import {
 } from '../src/appData';
 
 describe('appData', () => {
-  it('language defaults to English and rejects invalid values', () => {
-    assert.equal(DEFAULT_LANGUAGE, 'en');
+  it('defaults to Chinese and keeps supported language preferences', () => {
+    assert.equal(DEFAULT_LANGUAGE, 'zh');
     assert.equal(LANGUAGE_STORAGE_KEY, 'quantforge.language');
     assert.equal(resolveLanguageCode('zh'), 'zh');
     assert.equal(resolveLanguageCode('en'), 'en');
-    assert.equal(resolveLanguageCode('fr'), 'en');
-    assert.equal(resolveLanguageCode(null), 'en');
+    assert.equal(resolveLanguageCode('fr'), 'zh');
+    assert.equal(resolveLanguageCode(null), 'zh');
   });
 
   it('navigation is centered on the main research workflow', () => {
@@ -46,7 +46,7 @@ describe('appData', () => {
     assert.ok(!getNavItems('en').some((item) => item.label.includes('AI Lab')));
   });
 
-  it('page names support English default and readable Chinese switching', () => {
+  it('page names support Chinese and English', () => {
     assert.deepEqual(
       getNavItems('en').map((item) => item.label),
       [
